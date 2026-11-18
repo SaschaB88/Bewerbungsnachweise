@@ -3,12 +3,53 @@
 // Main process for Electron. This file is used when running via Electron.
 // It won't run in our tests or fallback path.
 
-const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require("electron");
 const path = require("node:path");
+const fs = require("node:fs");
 const { dashboardData, renderDashboard } = require("../src/dashboard");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses } = require("../src/db");
+const { renderApplicationDetail, safeExternalUrl } = require("../src/detailView");
+const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
+const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
+const { computeDashboardStats, dashboardStatsView } = require("../src/dashboardStats");
+const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, getStatusOptions, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
+const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
+const { collectReminders, groupReminders, dueForNotification, notificationContent, buildIcs, icsFileName } = require("../src/reminders");
 
 let dbHandle = null;
+
+// Erinnerungen (Review Punkt 9): beim Start und danach stündlich prüfen.
+const REMINDER_CHECK_MS = 60 * 60 * 1000;
+// Bereits gemeldete Erinnerungen dieser Sitzung (Schlüssel aus reminders.js).
+const notifiedReminderKeys = new Set();
+
+function currentReminders() {
+  if (!dbHandle) return [];
+  return collectReminders(listApplications(dbHandle), listActivities(dbHandle));
+}
+
+// Zeigt eine Desktop-Benachrichtigung für überfällige und heute fällige
+// Erinnerungen, jede höchstens einmal pro Sitzung. Klick holt das Fenster nach vorn.
+function notifyReminders(win) {
+  try {
+    if (!Notification.isSupported()) return;
+    const due = dueForNotification(currentReminders(), notifiedReminderKeys);
+    const content = notificationContent(due);
+    if (!content) return;
+    for (const item of due) notifiedReminderKeys.add(item.key);
+    const notification = new Notification({ title: content.title, body: content.body });
+    notification.on("click", () => {
+      if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+      }
+    });
+    notification.show();
+  } catch (err) {
+    console.error("Erinnerung konnte nicht angezeigt werden:", err && err.message ? err.message : err);
+  }
+}
 
 // Dev-Läufe (electron .) bekommen einen eigenen userData-Ordner, damit der
 // Beispieleintrag nicht in der Datenbank der installierten App landet.
@@ -52,11 +93,19 @@ function createWindow() {
 function notifyDatabaseRecovery(win) {
   const recovery = dbHandle && dbHandle.recovery;
   if (!recovery) return;
-  const lines = [`Die Datei apptracker.json konnte nicht gelesen werden (${recovery.error}).`];
+  const lines = recovery.newerSchema
+    ? [
+        `${recovery.error}.`,
+        "",
+        "Die Daten werden angezeigt, Änderungen können aber nicht gespeichert werden, damit nichts verloren geht. Bitte die App aktualisieren.",
+      ]
+    : [`Die Datei apptracker.json konnte nicht gelesen werden (${recovery.error}).`];
   if (recovery.corruptCopyPath) {
     lines.push("", "Die beschädigte Datei wurde gesichert unter:", recovery.corruptCopyPath);
   }
-  if (recovery.restoredFrom) {
+  if (recovery.newerSchema) {
+    // Hinweis steht bereits oben.
+  } else if (recovery.restoredFrom) {
     lines.push("", "Die Daten wurden aus dem letzten gültigen Backup wiederhergestellt:", recovery.restoredFrom);
   } else if (recovery.readOnly) {
     lines.push("", "Die Datei konnte nicht gesichert werden. Speichern ist deaktiviert, damit nichts überschrieben wird.");
@@ -74,6 +123,22 @@ function notifyDatabaseRecovery(win) {
   if (win.webContents.isLoading()) win.webContents.once("did-finish-load", show);
   else show();
 }
+
+// Links mit target="_blank" und Navigationen sollen nie neue App-Fenster mit
+// fremden Inhalten erzeugen. http(s)-Links öffnen im Standardbrowser, alles
+// andere (javascript:, file:, data: ...) wird verworfen.
+app.on("web-contents-created", (_evt, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    const safe = safeExternalUrl(url);
+    if (safe) shell.openExternal(safe).catch(() => {});
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    event.preventDefault();
+    const safe = safeExternalUrl(url) || (/^mailto:/i.test(url) ? url : null);
+    if (safe) shell.openExternal(safe).catch(() => {});
+  });
+});
 
 app.whenReady().then(() => {
   // Init DB under Electron userData
@@ -99,12 +164,16 @@ app.whenReady().then(() => {
     return res;
   });
 
-  ipcMain.handle("get-allowed-statuses", async () => allowedStatuses);
+  ipcMain.handle("get-status-options", async () => getStatusOptions());
+
+  ipcMain.handle("get-application-field-options", async () => getApplicationFieldOptions());
 
   ipcMain.handle("list-applications", async () => {
     if (!dbHandle) return [];
     const rows = await listApplications(dbHandle);
-    return rows;
+    // Hinweis "Keine Rückmeldung?" für Bewerbungen, die seit Wochen auf
+    // eine Antwort warten.
+    return annotateNoResponseSuggestions(rows, listActivities(dbHandle));
   });
 
   ipcMain.handle("list-contacts", async () => {
@@ -157,6 +226,13 @@ app.whenReady().then(() => {
     return res;
   });
 
+  ipcMain.handle("get-application-delete-impact", async (_evt, id) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const impact = await getApplicationDeleteImpact(dbHandle, id);
+    if (!impact) return null;
+    return { ...impact, message: describeApplicationDeleteImpact(impact) };
+  });
+
   ipcMain.handle("delete-application", async (_evt, id) => {
     if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     const res = await deleteApplication(dbHandle, id);
@@ -177,6 +253,58 @@ app.whenReady().then(() => {
     return res;
   });
 
+  ipcMain.handle("get-settings", async () => {
+    if (!dbHandle) return {};
+    return getSettings(dbHandle);
+  });
+
+  ipcMain.handle("update-settings", async (_evt, patch) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return updateSettings(dbHandle, patch || {});
+  });
+
+  // Kennzahlen fürs Dashboard (Review Punkt 10).
+  ipcMain.handle("get-dashboard-stats", async () => {
+    return dashboardStatsView(computeDashboardStats(dbHandle ? listApplications(dbHandle) : []));
+  });
+
+  // Monatsziel fürs Dashboard: Fortschritt im laufenden Kalendermonat.
+  ipcMain.handle("get-monthly-goal", async () => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const progress = computeMonthlyGoal(listApplications(dbHandle), getSettings(dbHandle).monthly_goal);
+    return { ...progress, text: monthlyGoalText(progress) };
+  });
+
+  // Vorschau für die Nachweis-Seite: dieselben Zeilen wie im Export.
+  ipcMain.handle("get-proof-preview", async (_evt, period) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return buildProofReport(listApplications(dbHandle), period, getSettings(dbHandle));
+  });
+
+  ipcMain.handle("export-proof", async (evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const format = payload && payload.format;
+    if (format !== "pdf" && format !== "csv") throw new Error("Unbekanntes Exportformat");
+    const report = buildProofReport(listApplications(dbHandle), payload, getSettings(dbHandle));
+    if (!report.rows.length) return { ok: false, reason: "empty" };
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    const filters = format === "pdf"
+      ? [{ name: "PDF-Dokument", extensions: ["pdf"] }]
+      : [{ name: "CSV (Excel)", extensions: ["csv"] }];
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: "Nachweis speichern",
+      defaultPath: path.join(app.getPath("documents"), proofFileName(report.period, format)),
+      filters,
+    });
+    if (canceled || !filePath) return { ok: false, reason: "canceled" };
+    if (format === "csv") {
+      fs.writeFileSync(filePath, renderProofCsv(report), "utf8");
+    } else {
+      fs.writeFileSync(filePath, await renderPdf(renderProofHtml(report)));
+    }
+    return { ok: true, path: filePath, count: report.rows.length };
+  });
+
   ipcMain.handle("open-application-window", async (_evt, id) => {
     createApplicationDetailWindow(Number(id));
     return { ok: true };
@@ -195,8 +323,47 @@ app.whenReady().then(() => {
     }
   });
 
+  // Block "Als Nächstes" im Dashboard.
+  ipcMain.handle("get-reminders", async () => {
+    if (!dbHandle) return groupReminders([]);
+    return groupReminders(currentReminders());
+  });
+
+  // Termin (Aktivität mit Datum) als .ics-Datei speichern, z. B. für ein
+  // Vorstellungsgespräch im Kalender.
+  ipcMain.handle("export-activity-ics", async (evt, activityId) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const id = Number(activityId);
+    const activity = listActivities(dbHandle).find(a => a.id === id);
+    if (!activity) throw new Error("Aktivität nicht gefunden");
+    if (!activity.date) throw new Error("Die Aktivität hat kein Datum");
+    const full = getApplicationFull(dbHandle, activity.application_id);
+    const application = full ? full.application : null;
+    const ics = buildIcs(activity, application);
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: "Termin als Kalenderdatei speichern",
+      defaultPath: path.join(app.getPath("documents"), icsFileName(activity, application)),
+      filters: [{ name: "Kalenderdatei", extensions: ["ics"] }],
+    });
+    if (canceled || !filePath) return { ok: false, reason: "canceled" };
+    fs.writeFileSync(filePath, ics, "utf8");
+    return { ok: true, path: filePath };
+  });
+
+  // Windows zeigt Benachrichtigungen nur mit gesetzter AppUserModelId an.
+  if (process.platform === "win32") {
+    app.setAppUserModelId(isDev ? process.execPath : "com.example.bewerbungs-cockpit");
+  }
+
   const mainWindow = createWindow();
   notifyDatabaseRecovery(mainWindow);
+
+  // Erinnerungen nach dem Laden des Fensters und danach stündlich. Der Timer
+  // hält die App nicht am Leben (unref).
+  mainWindow.webContents.once("did-finish-load", () => notifyReminders(mainWindow));
+  const reminderTimer = setInterval(() => notifyReminders(mainWindow), REMINDER_CHECK_MS);
+  if (typeof reminderTimer.unref === "function") reminderTimer.unref();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -209,6 +376,37 @@ app.on("window-all-closed", () => {
 
 module.exports = { createWindow };
 
+// Rendert HTML in einem unsichtbaren Fenster ohne Preload und ohne JavaScript
+// und druckt es als A4-PDF im Querformat.
+async function renderPdf(html) {
+  const win = new BrowserWindow({
+    show: false,
+    width: 1123,
+    height: 794,
+    backgroundColor: "#ffffff",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      javascript: false,
+    },
+  });
+  try {
+    await win.loadURL("data:text/html;charset=UTF-8," + encodeURIComponent(html));
+    return await win.webContents.printToPDF({
+      landscape: true,
+      pageSize: "A4",
+      printBackground: true,
+      preferCSSPageSize: true,
+      displayHeaderFooter: true,
+      headerTemplate: "<span></span>",
+      footerTemplate: PDF_FOOTER_TEMPLATE,
+    });
+  } finally {
+    win.destroy();
+  }
+}
+
 function createApplicationDetailWindow(appId) {
   const win = new BrowserWindow({
     width: 920,
@@ -218,23 +416,24 @@ function createApplicationDetailWindow(appId) {
     center: true,
     backgroundColor: "#0f1115",
     title: `Application #${appId}`,
+    // Kein Preload: Das Detailfenster zeigt nur fertig gerendertes, escaptes
+    // HTML an und braucht keinen Zugriff auf window.api.
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      preload: path.join(__dirname, "../preload/index.js"),
+      sandbox: true,
     },
   });
 
-  const style = `:root{--bg:#0f1115;--bg2:#131722;--surface:rgba(255,255,255,0.06);--surface-strong:rgba(255,255,255,0.12);--text:#e6e9ef;--muted:#9aa4b2;--border:rgba(255,255,255,0.12);--accent:#6ea8fe;--accent-2:#9b8cff;--success:#45d483}
-*{box-sizing:border-box}html,body{height:100%}body{margin:0;font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial,sans-serif;color:var(--text);background:radial-gradient(1200px 800px at 10% -10%, #1a2031 0%, transparent 60%),radial-gradient(1000px 700px at 100% 0%, #1a1f2b 0%, transparent 55%),linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100%)}.container{max-width:900px;margin:0 auto;padding:24px}header{margin-bottom:16px}h1{font-size:24px;margin:0 0 6px}p{color:var(--muted);margin:0}.panel{border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,0.03);box-shadow:0 10px 24px rgba(0,0,0,0.25);padding:16px;margin-top:14px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid .full{grid-column:1 / -1}.label{color:var(--muted);font-size:13px}.value{font-weight:600}.badge{display:inline-block;padding:4px 8px;border-radius:999px;font-size:12px;border:1px solid var(--border);background:var(--surface)}.btn{position:fixed;right:20px;bottom:20px;padding:10px 16px;border-radius:12px;border:1px solid var(--border);background:linear-gradient(135deg, var(--accent), var(--accent-2));color:#0b1020;font-weight:700;cursor:pointer}
-table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid var(--border);padding:8px 10px;text-align:left}th{background:rgba(255,255,255,0.04);color:var(--muted)}.prewrap{white-space:pre-wrap}`;
-
-  const html = `<!doctype html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Application ${appId}</title><style>${style}</style></head><body><div class="container"><header><h1>Application Details</h1><p>Full details for #${appId}.</p></header><div id="content" class="panel"><p>Loading…</p></div><button class="btn" id="closeBtn">Close</button></div><script>const APP_ID=${JSON.stringify(appId)};const el=document.getElementById('content');function esc(s){return String(s||'')}function render(d){if(!d||!d.application){el.innerHTML='<p>Not found.</p>';return}const a=d.application;const contacts=d.contacts||[];const acts=d.activities||[];const tags=(d.tags||[]).map(t=>t.name).join(', ');el.innerHTML=\`<div class="grid"><div><div class="label">Company</div><div class="value">\${esc(a.company)}</div></div><div><div class="label">Role</div><div class="value">\${esc(a.role)}</div></div><div><div class="label">Status</div><div class="value"><span class="badge">\${esc(a.status)}</span></div></div><div><div class="label">URL</div><div class="value">\${a.url?'<a style=\"color:#6ea8fe\" href=\"'+a.url+'\" target=\"_blank\" rel=\"noreferrer\">link</a>':''}</div></div><div class="full"><div class="label">Notes</div><div class="value">\${esc(a.notes)}</div></div><div class="full"><div class="label">Tags</div><div class="value">\${esc(tags)}</div></div></div>\n<div class="panel"><div class="label">Contacts</div>\n\${contacts.length?'<table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Title</th><th>LinkedIn</th></tr></thead><tbody>'+contacts.map(c=>\`<tr><td>\${esc(c.name)}</td><td>\${esc(c.email)}</td><td>\${esc(c.phone)}</td><td>\${esc(c.title)}</td><td>\${c.linkedin?'<a style=\\"color:#6ea8fe\\" href=\\"'+c.linkedin+'\\" target=\\"_blank\\" rel=\\"noreferrer\\">link</a>':''}</td></tr>\`).join('')+'</tbody></table>':'<p>No contacts.</p>'}</div>\n<div class="panel"><div class="label">Activities</div>\n\${acts.length?'<table><thead><tr><th>Type</th><th>Date</th><th>Notes</th></tr></thead><tbody>'+acts.map(ac=>\`<tr><td>\${esc(ac.type)}</td><td>\${ac.date?new Date(ac.date).toLocaleString():''}</td><td>\${esc(ac.notes)}</td></tr>\`).join('')+'</tbody></table>':'<p>No activities.</p>'}</div>\n\`;}
-document.getElementById('closeBtn').addEventListener('click',()=>window.close());window.api.getApplicationFull(APP_ID).then(render).catch(()=>{el.innerHTML='<p>Error loading.</p>'});</script></body></html>`;
-
+  let html;
+  try {
+    const data = dbHandle ? getApplicationFull(dbHandle, appId) : null;
+    html = renderApplicationDetail(appId, data);
+  } catch (err) {
+    console.error("Detailansicht konnte nicht geladen werden:", err && err.message ? err.message : err);
+    html = renderApplicationDetail(appId, null, { error: true });
+  }
   const dataUrl = "data:text/html;charset=UTF-8," + encodeURIComponent(html);
   win.loadURL(dataUrl);
+  return win;
 }
-
-
-

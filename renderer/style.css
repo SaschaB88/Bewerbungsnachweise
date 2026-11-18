@@ -68,6 +68,40 @@ p { color: var(--muted); margin: 0; }
 .kpi { font-weight: 700; font-size: 22px; margin-top: 6px; }
 .kpi-label { color: var(--muted); font-size: 13px; }
 .kpi-icon { font-size: 18px; opacity: 0.9; }
+.kpi-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+/* Dashboard-Übersicht: offene nach Status und Funnel */
+.overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; padding: 8px 6px; }
+.overview-panel .panel-title { margin-bottom: 8px; }
+.bar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bar-row { display: grid; grid-template-columns: 170px 1fr auto; align-items: center; gap: 10px; font-size: 13px; }
+.bar-label { color: var(--muted); }
+.bar-track { height: 10px; border-radius: 999px; background: var(--surface-strong); overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.bar-value { font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+
+/* Monatsziel im Dashboard */
+.goal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 6px 12px; }
+.goal-bar { height: 12px; margin: 0 6px 8px; border-radius: 999px; background: var(--surface-strong); overflow: hidden; }
+.goal-bar-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 240ms ease; }
+.goal-bar.reached .goal-bar-fill { background: var(--success); }
+.goal-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 4px 6px 8px; }
+.goal-form input { width: 100px; }
+.goal-hint { color: var(--muted); font-size: 12px; }
+
+/* Als Nächstes im Dashboard (Fristen und Termine) */
+.next-up-panel .panel-title { padding: 8px 6px 4px; }
+.next-up-panel .panel-subtitle { padding: 0 6px 8px; }
+.next-up-group { padding: 6px 6px 4px; }
+.next-up-title { margin: 6px 0; font-size: 14px; color: var(--muted); font-weight: 600; }
+.next-up-overdue .next-up-title { color: var(--danger); }
+.next-up-today .next-up-title { color: var(--warning); }
+.next-up-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.next-up-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.next-up-kind { font-size: 12px; color: var(--muted); min-width: 150px; }
+.next-up-company { background: none; border: none; padding: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.next-up-when { color: var(--muted); font-size: 13px; margin-left: auto; }
+.btn-small { padding: 4px 10px; font-size: 12px; }
 
 .panel-header { padding: 8px 6px 12px; }
 .panel-title { margin: 0; font-size: 18px; letter-spacing: .2px; }
@@ -75,6 +109,9 @@ p { color: var(--muted); margin: 0; }
 
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .form-row.full { grid-column: 1 / -1; }
+.form-section-title { grid-column: 1 / -1; margin: 10px 0 -4px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 14px; color: var(--text); }
+.form-row.checkbox label { display: inline-flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
+.form-row.checkbox input { width: auto; }
 .form-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
 .form-error { color: var(--danger); }
 input, select, textarea {
@@ -145,13 +182,23 @@ label { color: var(--muted); font-size: 13px; }
 button, input, select, textarea, a { pointer-events: auto; }
 
 .badge { display: inline-block; padding: 4px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); background: var(--surface); }
-.status-Geplant { color: var(--muted); }
-.status-Beworben { background: rgba(110,168,254,0.18); border-color: rgba(110,168,254,0.35); color: #bcd7ff; }
-.status-Vorstellungsgespräch { background: rgba(155,140,255,0.18); border-color: rgba(155,140,255,0.35); color: #d5ceff; }
-.status-Angebot { background: rgba(69,212,131,0.18); border-color: rgba(69,212,131,0.35); color: #c7f2dc; }
-.status-Eingestellt { background: rgba(69,212,131,0.24); border-color: rgba(69,212,131,0.45); color: #d9f7e8; font-weight: 600; }
-.status-Abgelehnt { background: rgba(255,107,107,0.18); border-color: rgba(255,107,107,0.35); color: #ffd3d3; }
-.status-Zurückgestellt { background: rgba(247,185,85,0.18); border-color: rgba(247,185,85,0.35); color: #ffe6c7; }
+/* Status nach stabilem Schlüssel (src/statusWorkflow.js) */
+.status-planned { color: var(--muted); }
+.status-applied { background: rgba(110,168,254,0.18); border-color: rgba(110,168,254,0.35); color: #bcd7ff; }
+.status-acknowledged { background: rgba(110,200,254,0.18); border-color: rgba(110,200,254,0.35); color: #c4ecff; }
+.status-interview { background: rgba(155,140,255,0.18); border-color: rgba(155,140,255,0.35); color: #d5ceff; }
+.status-offer { background: rgba(69,212,131,0.18); border-color: rgba(69,212,131,0.35); color: #c7f2dc; }
+.status-hired { background: rgba(69,212,131,0.24); border-color: rgba(69,212,131,0.45); color: #d9f7e8; font-weight: 600; }
+.status-rejected { background: rgba(255,107,107,0.18); border-color: rgba(255,107,107,0.35); color: #ffd3d3; }
+.status-withdrawn { background: rgba(200,200,210,0.12); border-color: rgba(200,200,210,0.3); color: #d8dbe3; }
+.status-no_response { background: rgba(160,160,175,0.12); border-color: rgba(160,160,175,0.3); color: #b9bdc9; font-style: italic; }
+.status-on_hold { background: rgba(247,185,85,0.18); border-color: rgba(247,185,85,0.35); color: #ffe6c7; }
+/* Schnelländerung in der Tabelle: Badge als Auswahlfeld */
+.status-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.status-select { appearance: auto; cursor: pointer; font: inherit; font-size: 12px; max-width: 190px; }
+.status-select:disabled { opacity: 0.6; cursor: progress; }
+.status-select option { background: var(--bg-2); color: var(--text); font-style: normal; }
+.btn-hint { padding: 2px 8px; font-size: 11px; border-style: dashed; }
 
 .link { color: var(--accent); text-decoration: none; }
 .link:hover { text-decoration: underline; }
@@ -185,3 +232,7 @@ button, input, select, textarea, a { pointer-events: auto; }
 
 /* Keep sidebar on the left on most widths; optionally adjust below very small sizes */
 /* Desktop-only app: keep sidebar on the left; no mobile collapse */
+
+/* Nachweis-Seite */
+.btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.proof-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }

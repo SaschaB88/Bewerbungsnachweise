@@ -1,23 +1,10 @@
 import React, { useEffect, useState } from 'react'
+import ProofPage from './ProofPage.jsx'
 
 export default function App() {
-  const [stats, setStats] = useState({ applications: 0, contacts: 0, activities: 0 })
   const [showForm, setShowForm] = useState(false)
   const [notice, setNotice] = useState(null)
-  const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'contacts' | 'actions'
-
-  useEffect(() => {
-    const api = window.api
-    const refreshStats = async () => {
-      if (api && api.getStats) {
-        try { const s = await api.getStats(); setStats(s) } catch {}
-      }
-    }
-    refreshStats()
-    const onStatsChanged = () => { refreshStats() }
-    window.addEventListener('statsChanged', onStatsChanged)
-    return () => window.removeEventListener('statsChanged', onStatsChanged)
-  }, [])
+  const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'contacts' | 'actions' | 'proof'
 
   return (
     <div className="container">
@@ -29,12 +16,12 @@ export default function App() {
             <button className={`nav-item ${page==='applications'?'active':''}`} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('applications'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Deine Bewerbungen</button>
             <button className={`nav-item ${page==='contacts'?'active':''}`} onClick={()=>setPage('contacts')}>Kontakte</button>
             <button className={`nav-item ${page==='actions'?'active':''}`} onClick={()=>setPage('actions')}>Aktionen</button>
+            <button className={`nav-item ${page==='proof'?'active':''}`} onClick={()=>setPage('proof')}>Nachweis</button>
           </nav>
         </aside>
         <main className="content">
           {page === 'dashboard' && (
             <DashboardView
-              stats={stats}
               showForm={showForm}
               setShowForm={setShowForm}
               notice={notice}
@@ -42,12 +29,7 @@ export default function App() {
                 setShowForm(false)
                 setNotice('Bewerbung erfolgreich erstellt')
                 setTimeout(() => setNotice(null), 2500)
-                const api = window.api
-                if (api && api.getStats) {
-                  const s = await api.getStats()
-                  setStats(s)
-                }
-                // notify other views
+                // Dashboard-Kennzahlen und andere Ansichten neu laden
                 window.dispatchEvent(new Event('statsChanged'))
               }}
             />
@@ -61,22 +43,280 @@ export default function App() {
           {page === 'actions' && (
             <ActionsPage />
           )}
+          {page === 'proof' && (
+            <ProofPage />
+          )}
         </main>
       </div>
     </div>
   )
 }
 
-function Card({ label, value }) {
+function Card({ label, value, hint }) {
   return (
     <div className="card">
       <div className="kpi-label">{label}</div>
       <div className="kpi">{String(value)}</div>
+      {hint && <div className="kpi-hint">{hint}</div>}
     </div>
   )
 }
 
-function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
+// Dashboard-Kennzahlen (Review Punkt 10). Berechnung und Texte kommen aus
+// src/dashboardStats.js im Main-Prozess.
+function useDashboardStats() {
+  const [stats, setStats] = useState(null)
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const s = await window.api?.getDashboardStats?.()
+        if (s) setStats(s)
+      } catch {}
+    }
+    load()
+    window.addEventListener('statsChanged', load)
+    return () => window.removeEventListener('statsChanged', load)
+  }, [])
+  return stats
+}
+
+function KpiCards({ stats }) {
+  if (!stats) return null
+  const t = stats.texts
+  return (
+    <section className="kpi-grid">
+      <Card label="Offene Bewerbungen" value={stats.open} hint={t.openHint} />
+      <Card label="Diese Woche beworben" value={stats.thisWeek} hint={t.weekTrend} />
+      <Card label="Antwortquote" value={t.responseRate} hint={t.rateBase} />
+      <Card label="Einladungsquote" value={t.interviewRate} hint={t.rateBase} />
+      <Card label="Ø Tage bis Antwort" value={t.avgDaysToResponse} hint={t.avgBase} />
+    </section>
+  )
+}
+
+// Horizontale Balken, Breite relativ zum größten Wert (bzw. zu `base`).
+function BarList({ items, base, ariaLabel }) {
+  const max = base || Math.max(1, ...items.map(i => i.count))
+  return (
+    <ul className="bar-list" aria-label={ariaLabel}>
+      {items.map(item => (
+        <li key={item.key} className="bar-row">
+          <span className="bar-label">{item.label}</span>
+          <span className="bar-track">
+            <span className="bar-fill" style={{ width: `${Math.round((item.count / max) * 100)}%` }} />
+          </span>
+          <span className="bar-value">{item.count}{item.percent !== undefined && item.percent !== null ? ` (${item.percent} %)` : ''}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function OverviewPanel({ stats }) {
+  if (!stats) return null
+  if (stats.total === 0) {
+    return (
+      <section className="panel overview-panel" style={{ marginTop: 16 }}>
+        <h2 className="panel-title">Übersicht</h2>
+        <p className="panel-subtitle">Noch keine Bewerbungen erfasst. Trage die erste über „Bewerbung eintragen“ ein.</p>
+      </section>
+    )
+  }
+  return (
+    <section className="panel overview-panel" style={{ marginTop: 16 }}>
+      <div className="overview-grid">
+        <div>
+          <h2 className="panel-title">Offen nach Status</h2>
+          {stats.openByStatus.length ? (
+            <BarList
+              ariaLabel="Offene Bewerbungen nach Status"
+              items={stats.openByStatus.map(s => ({ key: s.status, label: s.label, count: s.count }))}
+            />
+          ) : (
+            <p className="panel-subtitle">Keine offenen Bewerbungen.</p>
+          )}
+        </div>
+        <div>
+          <h2 className="panel-title">Verlauf aller Bewerbungen</h2>
+          {stats.sent ? (
+            <BarList ariaLabel="Funnel" base={stats.sent} items={stats.funnel} />
+          ) : (
+            <p className="panel-subtitle">Noch nichts abgeschickt.</p>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// Monatsziel (Review Punkt 7): Fortschrittsbalken für die Mindestzahl an
+// Bewerbungen im laufenden Monat. Zählung und Text kommen aus
+// src/monthlyGoal.js im Main-Prozess.
+function MonthlyGoalPanel() {
+  const [progress, setProgress] = useState(null)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState(null)
+
+  async function load() {
+    try {
+      const p = await window.api?.getMonthlyGoal?.()
+      if (p) setProgress(p)
+    } catch {}
+  }
+
+  useEffect(() => {
+    load()
+    const onStatsChanged = () => { load() }
+    window.addEventListener('statsChanged', onStatsChanged)
+    return () => window.removeEventListener('statsChanged', onStatsChanged)
+  }, [])
+
+  function startEdit() {
+    setDraft(progress?.goal ? String(progress.goal) : '')
+    setError(null)
+    setEditing(true)
+  }
+
+  async function save(e) {
+    e.preventDefault()
+    setError(null)
+    try {
+      await window.api.updateSettings({ monthly_goal: draft.trim() })
+      setEditing(false)
+      await load()
+    } catch (err) {
+      const msg = err?.message || String(err)
+      setError(msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
+
+  if (!progress) return null
+  const hasGoal = progress.goal !== null
+
+  return (
+    <section className="panel goal-panel" style={{ marginTop: 16 }}>
+      <div className="goal-header">
+        <div>
+          <h2 className="panel-title">Monatsziel</h2>
+          <p className="panel-subtitle">{progress.text}</p>
+        </div>
+        {!editing && (
+          <button type="button" className="btn btn-ghost" onClick={startEdit}>{hasGoal ? 'Ziel ändern' : 'Ziel festlegen'}</button>
+        )}
+      </div>
+      {hasGoal && (
+        <div
+          className={`goal-bar${progress.reached ? ' reached' : ''}`}
+          role="progressbar"
+          aria-label={`Monatsziel ${progress.monthLabel}`}
+          aria-valuemin={0}
+          aria-valuemax={progress.goal}
+          aria-valuenow={Math.min(progress.count, progress.goal)}
+          aria-valuetext={progress.text}
+        >
+          <div className="goal-bar-fill" style={{ width: `${progress.percent}%` }} />
+        </div>
+      )}
+      {editing && (
+        <form className="goal-form" onSubmit={save}>
+          <label htmlFor="monthly-goal-input">Bewerbungen pro Monat:</label>
+          <input
+            id="monthly-goal-input"
+            type="number"
+            min="0"
+            max="999"
+            step="1"
+            value={draft}
+            onChange={e => setDraft(e.target.value)}
+            placeholder="z. B. 5"
+            autoFocus
+          />
+          <button type="submit" className="btn btn-primary">Speichern</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>Abbrechen</button>
+          <span className="goal-hint">Leer oder 0 entfernt das Ziel.</span>
+        </form>
+      )}
+      {error && <p className="form-error">{error}</p>}
+    </section>
+  )
+}
+
+const NEXT_UP_GROUPS = [
+  { key: 'overdue', title: 'Überfällig' },
+  { key: 'today', title: 'Heute' },
+  { key: 'week', title: 'Nächste 7 Tage' },
+  { key: 'hint', title: 'Nachfassen?' },
+]
+
+// "Als Nächstes" (Review Punkt 9): Fristen, Termine und Nachfass-Hinweise.
+// Zusammenstellung und Texte kommen aus src/reminders.js im Main-Prozess.
+function NextUpPanel() {
+  const [data, setData] = useState(null)
+  const [message, setMessage] = useState(null)
+
+  async function load() {
+    try {
+      const d = await window.api?.getReminders?.()
+      if (d) setData(d)
+    } catch {}
+  }
+
+  useEffect(() => {
+    load()
+    const onStatsChanged = () => { load() }
+    window.addEventListener('statsChanged', onStatsChanged)
+    return () => window.removeEventListener('statsChanged', onStatsChanged)
+  }, [])
+
+  async function exportIcs(item) {
+    setMessage(null)
+    try {
+      const res = await window.api.exportActivityIcs(item.activity_id)
+      if (res?.ok) setMessage(`Kalenderdatei gespeichert: ${res.path}`)
+    } catch (err) {
+      const msg = err?.message || String(err)
+      setMessage(msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
+
+  if (!data) return null
+
+  return (
+    <section className="panel next-up-panel" style={{ marginTop: 16 }}>
+      <h2 className="panel-title">Als Nächstes</h2>
+      {data.total === 0 ? (
+        <p className="panel-subtitle">Keine offenen Fristen oder Termine in den nächsten 7 Tagen.</p>
+      ) : (
+        NEXT_UP_GROUPS.filter(g => data.groups[g.key]?.length).map(g => (
+          <div key={g.key} className={`next-up-group next-up-${g.key}`}>
+            <h3 className="next-up-title">{g.title} <span className="badge">{data.groups[g.key].length}</span></h3>
+            <ul className="next-up-list">
+              {data.groups[g.key].map(item => (
+                <li key={item.key} className="next-up-item">
+                  <span className={`next-up-kind kind-${item.kind}`}>{item.kind === 'appointment' ? item.title : item.label}</span>
+                  <button
+                    type="button"
+                    className="link next-up-company"
+                    onClick={() => window.api.openApplicationWindow(item.application_id)}
+                  >{item.company}{item.role ? ` (${item.role})` : ''}</button>
+                  <span className="next-up-when">{item.day ? `${formatDay(item.day)}, ` : ''}{item.when}</span>
+                  {item.kind === 'appointment' && (
+                    <button type="button" className="btn btn-ghost btn-small" onClick={() => exportIcs(item)}>.ics</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+      {message && <p className="goal-hint">{message}</p>}
+    </section>
+  )
+}
+
+function DashboardView({ showForm, setShowForm, notice, onCreated }) {
+  const stats = useDashboardStats()
   return (
     <>
       <header>
@@ -87,11 +327,10 @@ function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
         </div>
         {notice && <p className="notice">{notice}</p>}
       </header>
-      <section className="kpi-grid">
-        <Card label="Bewerbungen" value={stats.applications} />
-        <Card label="Kontakte" value={stats.contacts} />
-        <Card label="Aktivitäten" value={stats.activities} />
-      </section>
+      <KpiCards stats={stats} />
+      <MonthlyGoalPanel />
+      <NextUpPanel />
+      <OverviewPanel stats={stats} />
       {showForm && (
         <section style={{ marginTop: 20 }}>
           <div className="panel">
@@ -105,12 +344,40 @@ function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
 
 function ApplicationsPage({ onBack }) {
   const [apps, setApps] = useState([])
+  const statusOptions = useStatusOptions()
+  const reloadApps = async () => {
+    try {
+      const rows = await (window.api?.listApplications?.() || Promise.resolve([]))
+      setApps(rows)
+    } catch {}
+  }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
+  // { id, loading, message } – what else gets deleted together with confirmItem
+  const [deleteImpact, setDeleteImpact] = useState(null)
+
+  const askDelete = async (item) => {
+    setConfirmItem(item)
+    setDeleteImpact({ id: item.id, loading: true, message: null })
+    let message
+    try {
+      const impact = await window.api.getApplicationDeleteImpact(item.id)
+      message = impact ? impact.message : null
+    } catch {
+      // Counts unavailable: still warn that dependent records go with it.
+      message = 'Zugehörige Kontakte und Aktivitäten werden dabei ebenfalls gelöscht.'
+    }
+    setDeleteImpact(prev => (prev && prev.id === item.id ? { ...prev, loading: false, message } : prev))
+  }
+
+  const closeDeleteDialog = () => {
+    setConfirmItem(null)
+    setDeleteImpact(null)
+  }
 
   useEffect(() => {
     let mounted = true
@@ -171,31 +438,32 @@ function ApplicationsPage({ onBack }) {
                   <th>Rolle</th>
                   <th>Status</th>
                   <th>URL</th>
+                  <th>Beworben am</th>
                   <th>Erstellt</th>
                   <th>Aktionen</th>
                 </tr>
               </thead>
               <tbody>
                 {apps.map(a => {
-                  const statusKey = String(a.status || '').replace(' ', '-')
                   const clickable = !showForm && !editItem
                   const rowProps = clickable ? {
                     className: 'row-clickable',
                     onClick: (e) => {
                       const tag = e.target.tagName.toLowerCase()
-                      if (tag === 'button' || tag === 'a' || e.target.closest('button') || e.target.closest('a')) return
+                      if (tag === 'button' || tag === 'a' || tag === 'select' || tag === 'option' || e.target.closest('button') || e.target.closest('a') || e.target.closest('select')) return
                       window.api.openApplicationWindow(a.id)
                     }
                   } : {}
                   return (
                     <tr key={a.id} {...rowProps}>
                       <td>{a.id}</td>
-                      <td>{a.company}</td>
+                      <td>{a.company}{a.archived && <> <span className="badge">Archiviert</span></>}</td>
                       <td>{a.role || ''}</td>
-                      <td><span className={`badge status-${statusKey}`}>{a.status}</span></td>
+                      <td><StatusQuickSelect app={a} options={statusOptions} onChanged={reloadApps} disabled={editItem?.id === a.id} /></td>
                       <td>
                         {a.url ? <a className="link" href={a.url} target="_blank" rel="noreferrer">Link</a> : ''}
                       </td>
+                      <td>{formatDay(a.applied_at)}</td>
                       <td>{new Date(a.created_at).toLocaleString()}</td>
                       <td>
                         <div className="actions">
@@ -205,7 +473,7 @@ function ApplicationsPage({ onBack }) {
                           >Bearbeiten</button>
                           <button
                             className="btn btn-danger"
-                            onClick={(e) => { e.stopPropagation(); setConfirmItem(a) }}
+                            onClick={(e) => { e.stopPropagation(); askDelete(a) }}
                           >Löschen</button>
                         </div>
                       </td>
@@ -236,18 +504,23 @@ function ApplicationsPage({ onBack }) {
       )}
 
       {confirmItem && (
-        <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
+        <div className="modal-backdrop" onClick={closeDeleteDialog}>
           <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <h2>Eintrag löschen?</h2>
             <p>Möchtest du die Bewerbung “{confirmItem.company}” wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
+            {deleteImpact?.loading && <p>Prüfe zugehörige Kontakte und Aktivitäten…</p>}
+            {deleteImpact && !deleteImpact.loading && deleteImpact.message && (
+              <p><strong>{deleteImpact.message}</strong></p>
+            )}
             <div className="modal-actions">
-              <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
+              <button className="btn btn-ghost" onClick={closeDeleteDialog}>Abbrechen</button>
               <button
                 className="btn btn-danger"
+                disabled={!!deleteImpact?.loading}
                 onClick={async () => {
                   try {
                     await window.api.deleteApplication(confirmItem.id)
-                    setConfirmItem(null)
+                    closeDeleteDialog()
                     setApps(prev => prev.filter(x => x.id !== confirmItem.id))
                     setNotice('Bewerbung gelöscht')
                     setTimeout(() => setNotice(null), 2000)
@@ -801,6 +1074,16 @@ function toDateTimeLocalValue(value) {
   return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
+// Aktivitäten mit Datum ab heute gelten als Termine (Review Punkt 9).
+function isUpcoming(value) {
+  if (!value) return false;
+  const d = new Date(value);
+  if (Number.isNaN(d.valueOf())) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return d >= today;
+}
+
 function ActionsPage() {
   const [activities, setActivities] = useState([]);
   const [applications, setApplications] = useState([]);
@@ -918,7 +1201,7 @@ function ActionsPage() {
                     <tr key={act.id} {...rowProps}>
                       <td>{act.type}</td>
                       <td>{companyLabel}</td>
-                      <td>{formattedDate}</td>
+                      <td>{formattedDate}{isUpcoming(act.date) && <> <span className="badge">Termin</span></>}</td>
                       <td className="prewrap">{act.notes || ''}</td>
                       <td>{createdAt}</td>
                       <td>
@@ -931,6 +1214,23 @@ function ActionsPage() {
                               setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')); }, 10);
                             }}
                           >Bearbeiten</button>
+                          {isUpcoming(act.date) && (
+                            <button
+                              className="btn"
+                              title="Termin als Kalenderdatei (.ics) speichern"
+                              onClick={async () => {
+                                try {
+                                  const res = await window.api.exportActivityIcs(act.id);
+                                  if (res?.ok) {
+                                    setNotice('Kalenderdatei gespeichert');
+                                    setTimeout(() => setNotice(null), 2500);
+                                  }
+                                } catch (e) {
+                                  setError(e?.message || String(e));
+                                }
+                              }}
+                            >Kalender</button>
+                          )}
                           <button
                             className="btn btn-danger"
                             onClick={() => setConfirmItem(act)}
@@ -1272,17 +1572,245 @@ function EditActivityForm({ applications, item, onCancel, onSaved }) {
 }
 
 
+// --- Zusätzliche Bewerbungsfelder (Nachweis beim Amt) ---------------------
+// Die Auswahllisten kommen aus src/applicationFields.js über IPC, damit
+// Schlüssel und Bezeichnungen nur an einer Stelle gepflegt werden.
+
+const EMPTY_FIELD_OPTIONS = { channels: [], sources: [], workModes: [], employmentTypes: [], results: [] }
+
+// Status-Schlüssel mit Anzeigetext (Quelle: src/statusWorkflow.js, per IPC).
+// Diese Liste greift nur, falls der Main-Prozess nicht antwortet.
+const DEFAULT_STATUS_OPTIONS = [
+  { value: 'planned', label: 'Geplant' },
+  { value: 'applied', label: 'Beworben' },
+  { value: 'acknowledged', label: 'Eingangsbestätigung' },
+  { value: 'interview', label: 'Vorstellungsgespräch' },
+  { value: 'offer', label: 'Angebot' },
+  { value: 'hired', label: 'Eingestellt' },
+  { value: 'rejected', label: 'Absage erhalten' },
+  { value: 'withdrawn', label: 'Zurückgezogen' },
+  { value: 'no_response', label: 'Keine Rückmeldung' },
+  { value: 'on_hold', label: 'Zurückgestellt' },
+]
+
+function useStatusOptions() {
+  const [options, setOptions] = useState(DEFAULT_STATUS_OPTIONS)
+  useEffect(() => {
+    let alive = true
+    Promise.resolve(window.api?.getStatusOptions?.())
+      .then(o => { if (alive && Array.isArray(o) && o.length) setOptions(o) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  return options
+}
+
+// Schnelländerung des Status direkt in der Tabelle (Review Punkt 8).
+// Verlässt eine Bewerbung "Geplant" ohne Bewerbungsdatum, wird wie im
+// Formular der heutige Tag eingetragen.
+// disabled: während die Bewerbung im Formular bearbeitet wird, damit Tabelle
+// und Formular den Status nicht gegeneinander ändern.
+function StatusQuickSelect({ app, options, onChanged, disabled = false }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+  // Gewählter Status, bis die Tabelle neu geladen ist. Ohne das springt die
+  // Auswahl während des Speicherns sichtbar auf den alten Wert zurück.
+  const [pending, setPending] = useState(null)
+  const shown = pending || app.status
+
+  useEffect(() => { setPending(null) }, [app.status])
+
+  async function change(next) {
+    if (!next || next === shown) return
+    setPending(next)
+    setSaving(true)
+    setError(null)
+    try {
+      const payload = { id: app.id, status: next }
+      if (app.status === 'planned' && next !== 'planned' && !app.applied_at) payload.applied_at = todayDayString()
+      await window.api.updateApplication(payload)
+      try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+      onChanged && (await onChanged())
+    } catch (err) {
+      setPending(null)
+      setError(err?.message || String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const label = (options.find(o => o.value === shown) || {}).label || shown
+  return (
+    <div className="status-cell" onClick={e => e.stopPropagation()}>
+      <select
+        className={`badge status-select status-${shown}`}
+        aria-label={`Status für ${app.company} ändern`}
+        title={disabled ? 'Status im Formular unten ändern' : `Status: ${label}`}
+        value={shown}
+        disabled={saving || disabled}
+        onChange={e => change(e.target.value)}
+      >
+        {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      {app.no_response_suggested && (
+        <button
+          type="button"
+          className="btn btn-hint"
+          disabled={saving}
+          title="Seit mehreren Wochen keine Antwort und keine Aktivität"
+          onClick={() => change('no_response')}
+        >Keine Rückmeldung?</button>
+      )}
+      {error && <div className="form-error">{error}</div>}
+    </div>
+  )
+}
+
+function useApplicationFieldOptions() {
+  const [options, setOptions] = useState(EMPTY_FIELD_OPTIONS)
+  useEffect(() => {
+    let alive = true
+    Promise.resolve(window.api?.getApplicationFieldOptions?.())
+      .then(o => { if (alive && o) setOptions({ ...EMPTY_FIELD_OPTIONS, ...o }) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  return options
+}
+
+// "2026-11-03" -> "03.11.2026"
+function formatDay(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '')
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : ''
+}
+
+function todayDayString() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const EXTRA_TEXT_FIELDS = [
+  'applied_at', 'channel', 'source', 'vv_number', 'vv_response_due',
+  'employer_street', 'employer_zip', 'employer_city', 'location', 'work_mode',
+  'employment_type', 'salary_range', 'reference_number', 'result', 'closed_at',
+  'deadline', 'follow_up_at',
+]
+
+// Formularwerte aus einer gespeicherten Bewerbung (oder leer für eine neue).
+function applicationExtraFormValues(item = {}) {
+  const values = {}
+  for (const name of EXTRA_TEXT_FIELDS) values[name] = item[name] || ''
+  values.placement_proposal = item.placement_proposal === true
+  values.archived = item.archived === true
+  return values
+}
+
+// Nutzlast für create/update. Leere Strings leeren ein Feld im Backend.
+function applicationExtraPayload(form) {
+  const payload = {}
+  for (const name of EXTRA_TEXT_FIELDS) payload[name] = (form[name] || '').trim()
+  payload.placement_proposal = !!form.placement_proposal
+  payload.archived = !!form.archived
+  if (!payload.placement_proposal) {
+    payload.vv_number = ''
+    payload.vv_response_due = ''
+  }
+  return payload
+}
+
+// Gemeinsame Änderungslogik beider Formulare: Checkboxen liefern checked, und
+// beim Wechsel von "Geplant" auf einen anderen Status wird ein leeres
+// Bewerbungsdatum mit heute vorbelegt.
+function applyApplicationFormChange(prev, e) {
+  const { name, type, value, checked } = e.target
+  const next = { ...prev, [name]: type === 'checkbox' ? checked : value }
+  if (name === 'status' && value !== 'planned' && !prev.applied_at) {
+    next.applied_at = todayDayString()
+  }
+  return next
+}
+
+function ApplicationExtraFields({ form, onChange, options, idPrefix, showArchived = true }) {
+  const id = (name) => `${idPrefix}-${name}`
+  const select = (name, label, list) => (
+    <div className="form-row">
+      <label htmlFor={id(name)}>{label}:</label>
+      <select id={id(name)} name={name} value={form[name]} onChange={onChange}>
+        <option value="">–</option>
+        {list.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </div>
+  )
+  const text = (name, label, props = {}) => (
+    <div className={`form-row${props.full ? ' full' : ''}`}>
+      <label htmlFor={id(name)}>{label}:</label>
+      <input id={id(name)} name={name} value={form[name]} onChange={onChange} placeholder={props.placeholder} list={props.list} />
+    </div>
+  )
+  const date = (name, label) => (
+    <div className="form-row">
+      <label htmlFor={id(name)}>{label}:</label>
+      <input id={id(name)} type="date" name={name} value={form[name]} onChange={onChange} />
+    </div>
+  )
+  return (
+    <>
+      <h3 className="form-section-title">Nachweis</h3>
+      {date('applied_at', 'Beworben am')}
+      {select('channel', 'Art der Bewerbung', options.channels)}
+      {text('source', 'Fundstelle', { placeholder: 'z. B. Jobbörse der BA', list: id('sources') })}
+      <datalist id={id('sources')}>
+        {options.sources.map(s => <option key={s} value={s} />)}
+      </datalist>
+      {text('reference_number', 'Kennziffer', { placeholder: 'Referenz aus der Anzeige' })}
+      <div className="form-row full checkbox">
+        <label htmlFor={id('placement_proposal')}>
+          <input id={id('placement_proposal')} type="checkbox" name="placement_proposal" checked={form.placement_proposal} onChange={onChange} />
+          Vermittlungsvorschlag der Agentur / des Jobcenters
+        </label>
+      </div>
+      {form.placement_proposal && text('vv_number', 'VV-Nummer')}
+      {form.placement_proposal && date('vv_response_due', 'Rückmeldung bis')}
+
+      <h3 className="form-section-title">Fristen</h3>
+      {date('deadline', 'Bewerbungsschluss')}
+      {date('follow_up_at', 'Nachfassen am')}
+
+      <h3 className="form-section-title">Arbeitgeber und Stelle</h3>
+      {text('employer_street', 'Straße und Hausnummer', { full: true })}
+      {text('employer_zip', 'PLZ')}
+      {text('employer_city', 'Ort')}
+      {text('location', 'Arbeitsort')}
+      {select('work_mode', 'Vor Ort / Remote', options.workModes)}
+      {select('employment_type', 'Anstellungsart', options.employmentTypes)}
+      {text('salary_range', 'Gehaltsrahmen', { placeholder: 'z. B. 50.000–60.000 € p. a.' })}
+
+      <h3 className="form-section-title">Ergebnis</h3>
+      {select('result', 'Ergebnis', options.results)}
+      {date('closed_at', 'Abgeschlossen am')}
+      {showArchived && (
+        <div className="form-row full checkbox">
+          <label htmlFor={id('archived')}>
+            <input id={id('archived')} type="checkbox" name="archived" checked={form.archived} onChange={onChange} />
+            Archiviert
+          </label>
+        </div>
+      )}
+    </>
+  )
+}
+
 function AddApplicationForm({ onCreated }) {
-  const [allowed, setAllowed] = useState([
-    'Geplant','Beworben','Vorstellungsgespräch','Angebot','Eingestellt','Abgelehnt','Zurückgestellt'
-  ])
+  const statusOptions = useStatusOptions()
   const [form, setForm] = useState({
     company: '',
     role: '',
-    status: 'Geplant',
+    status: 'planned',
     url: '',
-    notes: ''
+    notes: '',
+    ...applicationExtraFormValues(),
   })
+  const fieldOptions = useApplicationFieldOptions()
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const companyRef = React.useRef(null)
@@ -1296,10 +1824,6 @@ function AddApplicationForm({ onCreated }) {
   }
 
   useEffect(() => {
-    const api = window.api
-    if (api && api.getAllowedStatuses) {
-      api.getAllowedStatuses().then(setAllowed).catch(() => {})
-    }
     // Autofocus company on mount
     setTimeout(() => { try { companyRef.current?.focus() } catch {} }, 0)
     const onHardFocus = () => { try { companyRef.current?.focus() } catch {} }
@@ -1308,8 +1832,7 @@ function AddApplicationForm({ onCreated }) {
   }, [])
 
   function onChange(e) {
-    const { name, value } = e.target
-    setForm(prev => ({ ...prev, [name]: value }))
+    setForm(prev => applyApplicationFormChange(prev, e))
   }
 
   async function onSubmit(e) {
@@ -1319,7 +1842,7 @@ function AddApplicationForm({ onCreated }) {
       setError("Unternehmen ist erforderlich")
       return
     }
-    if (!allowed.includes(form.status)) {
+    if (!statusOptions.some(o => o.value === form.status)) {
       setError("Ungültiger Status ausgewählt")
       return
     }
@@ -1335,9 +1858,10 @@ function AddApplicationForm({ onCreated }) {
         status: form.status,
         url: form.url || undefined,
         notes: form.notes || undefined,
+        ...applicationExtraPayload(form),
       })
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-      setForm({ company: '', role: '', status: 'Geplant', url: '', notes: '' })
+      setForm({ company: '', role: '', status: 'planned', url: '', notes: '', ...applicationExtraFormValues() })
       onCreated && onCreated()
     } catch (err) {
       setError(err?.message || String(err))
@@ -1364,7 +1888,7 @@ function AddApplicationForm({ onCreated }) {
         <div className="form-row">
           <label>Status*:</label>
           <select name="status" value={form.status} onChange={onChange} required>
-            {allowed.map(s => <option key={s} value={s}>{s}</option>)}
+            {statusOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
         <div className="form-row">
@@ -1375,6 +1899,7 @@ function AddApplicationForm({ onCreated }) {
           <label>Notizen:</label>
           <textarea placeholder="Optionale Notizen" name="notes" value={form.notes} onChange={onChange} rows={4} />
         </div>
+        <ApplicationExtraFields form={form} onChange={onChange} options={fieldOptions} idPrefix="new-app" showArchived={false} />
       </div>
       <div className="form-actions">
         {error && <div className="form-error">{error}</div>}
@@ -1385,16 +1910,16 @@ function AddApplicationForm({ onCreated }) {
 }
 
 function EditApplicationForm({ item, onCancel, onSaved }) {
-  const [allowed, setAllowed] = useState([
-    'Geplant','Beworben','Vorstellungsgespräch','Angebot','Eingestellt','Abgelehnt','Zurückgestellt'
-  ])
+  const statusOptions = useStatusOptions()
   const [form, setForm] = useState({
     company: item.company || '',
     role: item.role || '',
-    status: item.status || 'Geplant',
+    status: item.status || 'planned',
     url: item.url || '',
-    notes: item.notes || ''
+    notes: item.notes || '',
+    ...applicationExtraFormValues(item),
   })
+  const fieldOptions = useApplicationFieldOptions()
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const companyRef = React.useRef(null)
@@ -1408,10 +1933,6 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
   }
 
   useEffect(() => {
-    const api = window.api
-    if (api && api.getAllowedStatuses) {
-      api.getAllowedStatuses().then(setAllowed).catch(() => {})
-    }
     setTimeout(() => { try { companyRef.current?.focus() } catch {} }, 0)
     const onHardFocus = () => { try { companyRef.current?.focus() } catch {} }
     window.addEventListener('hardFocusReset', onHardFocus)
@@ -1419,8 +1940,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
   }, [])
 
   function onChange(e) {
-    const { name, value } = e.target
-    setForm(prev => ({ ...prev, [name]: value }))
+    setForm(prev => applyApplicationFormChange(prev, e))
   }
 
   async function onSubmit(e) {
@@ -1430,7 +1950,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
       setError("Unternehmen ist erforderlich")
       return
     }
-    if (!allowed.includes(form.status)) {
+    if (!statusOptions.some(o => o.value === form.status)) {
       setError("Ungültiger Status ausgewählt")
       return
     }
@@ -1444,9 +1964,14 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
         id: item.id,
         company: form.company,
         role: form.role || undefined,
-        status: form.status,
-        url: form.url || undefined,
-        notes: form.notes || undefined,
+        // Status nur senden, wenn er im Formular geändert wurde. Sonst würde
+        // ein zwischendurch in der Tabelle gesetzter Status (Schnellauswahl)
+        // mit dem alten Wert überschrieben.
+        ...(form.status !== item.status ? { status: form.status } : {}),
+        // Leere Strings statt undefined, damit geleerte Felder auch gespeichert werden.
+        url: form.url,
+        notes: form.notes,
+        ...applicationExtraPayload(form),
       })
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
       onSaved && onSaved()
@@ -1475,7 +2000,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
         <div className="form-row">
           <label>Status*:</label>
           <select name="status" value={form.status} onChange={onChange} required>
-            {allowed.map(s => <option key={s} value={s}>{s}</option>)}
+            {statusOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
         <div className="form-row">
@@ -1486,6 +2011,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
           <label>Notizen:</label>
           <textarea name="notes" value={form.notes} onChange={onChange} rows={4} />
         </div>
+        <ApplicationExtraFields form={form} onChange={onChange} options={fieldOptions} idPrefix={`edit-app-${item.id}`} />
       </div>
       <div className="form-actions">
         {error && <div className="form-error">{error}</div>}

@@ -11,11 +11,20 @@ contextBridge.exposeInMainWorld("api", {
       return { applications: 0, contacts: 0, activities: 0 };
     }
   },
-  getAllowedStatuses: async () => {
+  // [{ value, label }]; null, wenn der Main-Prozess nicht antwortet (der
+  // Renderer nutzt dann seine eingebaute Liste).
+  getStatusOptions: async () => {
     try {
-      return await ipcRenderer.invoke("get-allowed-statuses");
+      return await ipcRenderer.invoke("get-status-options");
     } catch {
-      return ["Geplant","Beworben","Vorstellungsgespräch","Angebot","Eingestellt","Abgelehnt","Zurückgestellt"];
+      return null;
+    }
+  },
+  getApplicationFieldOptions: async () => {
+    try {
+      return await ipcRenderer.invoke("get-application-field-options");
+    } catch {
+      return null;
     }
   },
   createApplication: async (payload) => {
@@ -60,6 +69,9 @@ contextBridge.exposeInMainWorld("api", {
   deleteActivity: async (id) => {
     return await ipcRenderer.invoke("delete-activity", id);
   },
+  getApplicationDeleteImpact: async (id) => {
+    return await ipcRenderer.invoke("get-application-delete-impact", id);
+  },
   deleteApplication: async (id) => {
     return await ipcRenderer.invoke("delete-application", id);
   },
@@ -71,6 +83,32 @@ contextBridge.exposeInMainWorld("api", {
   },
   openApplicationWindow: async (id) => {
     return await ipcRenderer.invoke("open-application-window", id);
+  },
+  getSettings: async () => {
+    return await ipcRenderer.invoke("get-settings");
+  },
+  updateSettings: async (patch) => {
+    return await ipcRenderer.invoke("update-settings", patch);
+  },
+  // Dashboard-Kennzahlen (Review Punkt 10), siehe src/dashboardStats.js
+  getDashboardStats: async () => {
+    return await ipcRenderer.invoke("get-dashboard-stats");
+  },
+  getMonthlyGoal: async () => {
+    return await ipcRenderer.invoke("get-monthly-goal");
+  },
+  getProofPreview: async (period) => {
+    return await ipcRenderer.invoke("get-proof-preview", period);
+  },
+  exportProof: async (payload) => {
+    return await ipcRenderer.invoke("export-proof", payload);
+  },
+  // Als Nächstes (Review Punkt 9): { groups, counts, total }
+  getReminders: async () => {
+    return await ipcRenderer.invoke("get-reminders");
+  },
+  exportActivityIcs: async (activityId) => {
+    return await ipcRenderer.invoke("export-activity-ics", activityId);
   },
   focusWindow: async () => {
     return await ipcRenderer.invoke("focus-window");
