@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import ProofPage from './ProofPage.jsx'
+import {
+  DEFAULT_FILTERS, DEFAULT_SORT, filterApplications, sortApplications, nextSort,
+  hasActiveFilters, distinctSources, parseTagInput, formatTagInput,
+} from '../src/applicationFilter.mjs'
 
 export default function App() {
   const [showForm, setShowForm] = useState(false)
@@ -345,12 +349,43 @@ function DashboardView({ showForm, setShowForm, notice, onCreated }) {
 function ApplicationsPage({ onBack }) {
   const [apps, setApps] = useState([])
   const statusOptions = useStatusOptions()
+  const [tags, setTags] = useState([])
+  // Suche, Filter und Sortierung (Review Punkt 11) bleiben für die Sitzung
+  // erhalten, auch wenn man zwischendurch eine andere Seite öffnet.
+  const [filters, setFilters] = useSessionState('applications.filters', DEFAULT_FILTERS)
+  const [sort, setSort] = useSessionState('applications.sort', DEFAULT_SORT)
+  const searchRef = React.useRef(null)
+  const reloadTags = async () => {
+    try {
+      const rows = await (window.api?.listTags?.() || Promise.resolve([]))
+      setTags(Array.isArray(rows) ? rows : [])
+    } catch {}
+  }
   const reloadApps = async () => {
     try {
       const rows = await (window.api?.listApplications?.() || Promise.resolve([]))
       setApps(rows)
     } catch {}
+    reloadTags()
   }
+  const statusOrder = statusOptions.map(o => o.value)
+  const visibleApps = sortApplications(filterApplications(apps, filters), sort, statusOrder)
+  const sources = distinctSources(apps)
+  const archivedCount = apps.filter(a => a.archived === true).length
+  const filtersActive = hasActiveFilters(filters)
+  const setFilter = (name, value) => setFilters(prev => ({ ...prev, [name]: value }))
+
+  // Strg+F springt in die Suche.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        try { searchRef.current?.focus(); searchRef.current?.select() } catch {}
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -392,8 +427,21 @@ function ApplicationsPage({ onBack }) {
       }
     }
     load()
+    reloadTags()
     return () => { mounted = false }
   }, [])
+
+  const sortHeader = (key, label) => {
+    const active = sort.key === key
+    const arrow = active ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''
+    return (
+      <th aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+        <button type="button" className="th-sort" onClick={() => setSort(prev => nextSort(prev, key))}>
+          {label}{arrow}
+        </button>
+      </th>
+    )
+  }
 
   return (
     <div>
@@ -412,14 +460,11 @@ function ApplicationsPage({ onBack }) {
       {notice && <p className="notice">{notice}</p>}
       {showForm && (
         <div className="panel" style={{ marginBottom: 16 }}>
-          <AddApplicationForm onCreated={async () => {
+          <AddApplicationForm tagOptions={tags} onCreated={async () => {
             setShowForm(false)
             setNotice('Bewerbung erfolgreich erstellt')
             setTimeout(() => setNotice(null), 2500)
-            try {
-              const rows = await (window.api?.listApplications?.() || Promise.resolve([]))
-              setApps(rows)
-            } catch {}
+            await reloadApps()
           }} />
         </div>
       )}
@@ -430,21 +475,85 @@ function ApplicationsPage({ onBack }) {
           <p>Keine Bewerbungen vorhanden.</p>
         ) : (
           <div className="panel">
+            <div className="filter-bar" role="search">
+              <div className="filter-field filter-search">
+                <label htmlFor="app-filter-query">Suche</label>
+                <input
+                  id="app-filter-query"
+                  ref={searchRef}
+                  type="search"
+                  placeholder="Firma, Rolle, Notizen, Tags … (Strg+F)"
+                  value={filters.query}
+                  onChange={e => setFilter('query', e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Escape' && filters.query) { e.preventDefault(); setFilter('query', '') } }}
+                />
+              </div>
+              <div className="filter-field">
+                <label htmlFor="app-filter-status">Status</label>
+                <select id="app-filter-status" value={filters.status} onChange={e => setFilter('status', e.target.value)}>
+                  <option value="">Alle</option>
+                  {statusOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
+              <div className="filter-field">
+                <label htmlFor="app-filter-from">Beworben von</label>
+                <input id="app-filter-from" type="date" value={filters.from} max={filters.to || undefined} onChange={e => setFilter('from', e.target.value)} />
+              </div>
+              <div className="filter-field">
+                <label htmlFor="app-filter-to">bis</label>
+                <input id="app-filter-to" type="date" value={filters.to} min={filters.from || undefined} onChange={e => setFilter('to', e.target.value)} />
+              </div>
+              <div className="filter-field">
+                <label htmlFor="app-filter-source">Fundstelle</label>
+                <select id="app-filter-source" value={filters.source} onChange={e => setFilter('source', e.target.value)}>
+                  <option value="">Alle</option>
+                  {filters.source && !sources.some(x => x.toLowerCase() === filters.source.toLowerCase()) && (
+                    <option value={filters.source}>{filters.source}</option>
+                  )}
+                  {sources.map(x => <option key={x} value={x}>{x}</option>)}
+                </select>
+              </div>
+              <div className="filter-field">
+                <label htmlFor="app-filter-tag">Tag</label>
+                <select id="app-filter-tag" value={filters.tag} onChange={e => setFilter('tag', e.target.value)}>
+                  <option value="">Alle</option>
+                  {filters.tag && !tags.some(t => t.name.toLowerCase() === filters.tag.toLowerCase()) && (
+                    <option value={filters.tag}>{filters.tag}</option>
+                  )}
+                  {tags.map(t => <option key={t.id} value={t.name}>{t.name} ({t.count})</option>)}
+                </select>
+              </div>
+              <div className="filter-field filter-check">
+                <label htmlFor="app-filter-archived">
+                  <input id="app-filter-archived" type="checkbox" checked={filters.hideArchived} onChange={e => setFilter('hideArchived', e.target.checked)} />
+                  Archivierte ausblenden{archivedCount ? ` (${archivedCount})` : ''}
+                </label>
+              </div>
+            </div>
+            <div className="filter-summary">
+              <span aria-live="polite">{visibleApps.length === apps.length ? `${apps.length} Bewerbungen` : `${visibleApps.length} von ${apps.length} Bewerbungen`}</span>
+              {filtersActive && (
+                <button type="button" className="btn btn-ghost btn-small" onClick={() => setFilters({ ...DEFAULT_FILTERS })}>Filter zurücksetzen</button>
+              )}
+            </div>
+            {visibleApps.length === 0 ? (
+              <p className="filter-empty">Keine Bewerbung passt zu Suche und Filtern.</p>
+            ) : (
             <table className="table">
               <thead>
                 <tr>
                   <th>ID</th>
-                  <th>Unternehmen</th>
-                  <th>Rolle</th>
-                  <th>Status</th>
+                  {sortHeader('company', 'Unternehmen')}
+                  {sortHeader('role', 'Rolle')}
+                  {sortHeader('status', 'Status')}
                   <th>URL</th>
-                  <th>Beworben am</th>
-                  <th>Erstellt</th>
+                  {sortHeader('applied_at', 'Beworben am')}
+                  {sortHeader('created_at', 'Erstellt')}
                   <th>Aktionen</th>
                 </tr>
               </thead>
               <tbody>
-                {apps.map(a => {
+                {visibleApps.map(a => {
                   const clickable = !showForm && !editItem
                   const rowProps = clickable ? {
                     className: 'row-clickable',
@@ -457,7 +566,22 @@ function ApplicationsPage({ onBack }) {
                   return (
                     <tr key={a.id} {...rowProps}>
                       <td>{a.id}</td>
-                      <td>{a.company}{a.archived && <> <span className="badge">Archiviert</span></>}</td>
+                      <td>
+                        {a.company}{a.archived && <> <span className="badge">Archiviert</span></>}
+                        {Array.isArray(a.tags) && a.tags.length > 0 && (
+                          <div className="tag-list">
+                            {a.tags.map(t => (
+                              <button
+                                key={t}
+                                type="button"
+                                className="tag"
+                                title={`Nur Bewerbungen mit Tag „${t}“ zeigen`}
+                                onClick={(e) => { e.stopPropagation(); setFilter('tag', t) }}
+                              >{t}</button>
+                            ))}
+                          </div>
+                        )}
+                      </td>
                       <td>{a.role || ''}</td>
                       <td><StatusQuickSelect app={a} options={statusOptions} onChanged={reloadApps} disabled={editItem?.id === a.id} /></td>
                       <td>
@@ -482,6 +606,7 @@ function ApplicationsPage({ onBack }) {
                 })}
               </tbody>
             </table>
+            )}
           </div>
         )
       )}
@@ -489,15 +614,13 @@ function ApplicationsPage({ onBack }) {
         <div className="panel" style={{ marginTop: 16 }}>
           <EditApplicationForm
             item={editItem}
+            tagOptions={tags}
             onCancel={() => setEditItem(null)}
             onSaved={async () => {
               setEditItem(null)
               setNotice('Bewerbung aktualisiert')
               setTimeout(() => setNotice(null), 2500)
-              try {
-                const rows = await (window.api?.listApplications?.() || Promise.resolve([]))
-                setApps(rows)
-              } catch {}
+              await reloadApps()
             }}
           />
         </div>
@@ -522,6 +645,7 @@ function ApplicationsPage({ onBack }) {
                     await window.api.deleteApplication(confirmItem.id)
                     closeDeleteDialog()
                     setApps(prev => prev.filter(x => x.id !== confirmItem.id))
+                    reloadTags()
                     setNotice('Bewerbung gelöscht')
                     setTimeout(() => setNotice(null), 2000)
                     // Notify dashboard to refresh KPIs
@@ -1666,6 +1790,50 @@ function StatusQuickSelect({ app, options, onChanged, disabled = false }) {
   )
 }
 
+// useState, das den Wert in sessionStorage ablegt (überlebt Seitenwechsel,
+// nicht aber einen Neustart der App).
+function useSessionState(key, initial) {
+  const [value, setValue] = useState(() => {
+    try {
+      const raw = window.sessionStorage?.getItem(key)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') return { ...initial, ...parsed }
+      }
+    } catch {}
+    return initial
+  })
+  useEffect(() => {
+    try { window.sessionStorage?.setItem(key, JSON.stringify(value)) } catch {}
+  }, [key, value])
+  return [value, setValue]
+}
+
+// Tags als kommagetrennter Text (Review Punkt 11). Vorhandene Tags stehen
+// darunter und lassen sich per Klick anhängen.
+function TagField({ value, onChange, options = [], id }) {
+  const current = parseTagInput(value).map(t => t.toLowerCase())
+  const suggestions = options.filter(t => !current.includes(t.name.toLowerCase())).slice(0, 12)
+  const add = (name) => {
+    const list = parseTagInput(value)
+    list.push(name)
+    onChange({ target: { name: 'tags', type: 'text', value: formatTagInput(list) } })
+  }
+  return (
+    <div className="form-row full">
+      <label htmlFor={id}>Tags (mit Komma trennen):</label>
+      <input id={id} name="tags" value={value} onChange={onChange} placeholder="z. B. remote, Wunschfirma, Quereinstieg" />
+      {suggestions.length > 0 && (
+        <div className="tag-list">
+          {suggestions.map(t => (
+            <button key={t.id} type="button" className="tag tag-suggestion" onClick={() => add(t.name)} title="Tag hinzufügen">+ {t.name}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function useApplicationFieldOptions() {
   const [options, setOptions] = useState(EMPTY_FIELD_OPTIONS)
   useEffect(() => {
@@ -1800,7 +1968,7 @@ function ApplicationExtraFields({ form, onChange, options, idPrefix, showArchive
   )
 }
 
-function AddApplicationForm({ onCreated }) {
+function AddApplicationForm({ onCreated, tagOptions = [] }) {
   const statusOptions = useStatusOptions()
   const [form, setForm] = useState({
     company: '',
@@ -1808,6 +1976,7 @@ function AddApplicationForm({ onCreated }) {
     status: 'planned',
     url: '',
     notes: '',
+    tags: '',
     ...applicationExtraFormValues(),
   })
   const fieldOptions = useApplicationFieldOptions()
@@ -1858,10 +2027,11 @@ function AddApplicationForm({ onCreated }) {
         status: form.status,
         url: form.url || undefined,
         notes: form.notes || undefined,
+        tags: parseTagInput(form.tags),
         ...applicationExtraPayload(form),
       })
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-      setForm({ company: '', role: '', status: 'planned', url: '', notes: '', ...applicationExtraFormValues() })
+      setForm({ company: '', role: '', status: 'planned', url: '', notes: '', tags: '', ...applicationExtraFormValues() })
       onCreated && onCreated()
     } catch (err) {
       setError(err?.message || String(err))
@@ -1899,6 +2069,7 @@ function AddApplicationForm({ onCreated }) {
           <label>Notizen:</label>
           <textarea placeholder="Optionale Notizen" name="notes" value={form.notes} onChange={onChange} rows={4} />
         </div>
+        <TagField id="new-app-tags" value={form.tags} onChange={onChange} options={tagOptions} />
         <ApplicationExtraFields form={form} onChange={onChange} options={fieldOptions} idPrefix="new-app" showArchived={false} />
       </div>
       <div className="form-actions">
@@ -1909,7 +2080,7 @@ function AddApplicationForm({ onCreated }) {
   )
 }
 
-function EditApplicationForm({ item, onCancel, onSaved }) {
+function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
   const statusOptions = useStatusOptions()
   const [form, setForm] = useState({
     company: item.company || '',
@@ -1917,6 +2088,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
     status: item.status || 'planned',
     url: item.url || '',
     notes: item.notes || '',
+    tags: formatTagInput(item.tags),
     ...applicationExtraFormValues(item),
   })
   const fieldOptions = useApplicationFieldOptions()
@@ -1971,6 +2143,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
         // Leere Strings statt undefined, damit geleerte Felder auch gespeichert werden.
         url: form.url,
         notes: form.notes,
+        tags: parseTagInput(form.tags),
         ...applicationExtraPayload(form),
       })
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
@@ -2011,6 +2184,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
           <label>Notizen:</label>
           <textarea name="notes" value={form.notes} onChange={onChange} rows={4} />
         </div>
+        <TagField id={`edit-app-${item.id}-tags`} value={form.tags} onChange={onChange} options={tagOptions} />
         <ApplicationExtraFields form={form} onChange={onChange} options={fieldOptions} idPrefix={`edit-app-${item.id}`} />
       </div>
       <div className="form-actions">

@@ -12,7 +12,7 @@ const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { computeDashboardStats, dashboardStatsView } = require("../src/dashboardStats");
 const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, getStatusOptions, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
 const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
 const { collectReminders, groupReminders, dueForNotification, notificationContent, buildIcs, icsFileName } = require("../src/reminders");
 
@@ -245,6 +245,12 @@ app.whenReady().then(() => {
     const { id, ...patch } = payload;
     const res = await updateApplication(dbHandle, id, patch);
     return res;
+  });
+
+  // Verwendete Tags mit Anzahl (Review Punkt 11) für Filter und Vorschläge.
+  ipcMain.handle("list-tags", async () => {
+    if (!dbHandle) return [];
+    return listTags(dbHandle);
   });
 
   ipcMain.handle("get-application-full", async (_evt, id) => {

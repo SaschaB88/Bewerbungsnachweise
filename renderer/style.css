@@ -236,3 +236,19 @@ button, input, select, textarea, a { pointer-events: auto; }
 /* Nachweis-Seite */
 .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 .proof-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+/* Suche, Filter, Sortierung und Tags (Review Punkt 11) */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 6px 6px 4px; }
+.filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
+.filter-field.filter-search { flex: 1 1 260px; }
+.filter-field.filter-check { min-width: 0; padding-bottom: 8px; }
+.filter-field.filter-check label { display: inline-flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
+.filter-field.filter-check input { width: auto; }
+.filter-summary { display: flex; align-items: center; gap: 12px; padding: 8px 6px 2px; color: var(--muted); font-size: 13px; min-height: 30px; }
+.filter-empty { padding: 16px 6px; }
+.th-sort { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
+.th-sort:hover, .th-sort:focus-visible { color: var(--text); }
+.tag-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; line-height: 1.5; border: 1px solid rgba(110,168,254,0.35); background: rgba(110,168,254,0.12); color: var(--text); cursor: pointer; font-family: inherit; }
+.tag:hover, .tag:focus-visible { background: rgba(110,168,254,0.24); }
+.tag-suggestion { border-style: dashed; background: transparent; color: var(--muted); }

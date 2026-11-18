@@ -37,6 +37,14 @@ contextBridge.exposeInMainWorld("api", {
       return [];
     }
   },
+  // [{ id, name, count }] (Review Punkt 11)
+  listTags: async () => {
+    try {
+      return await ipcRenderer.invoke("list-tags");
+    } catch {
+      return [];
+    }
+  },
   listContacts: async () => {
     try {
       return await ipcRenderer.invoke("list-contacts");
