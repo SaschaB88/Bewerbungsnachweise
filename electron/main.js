@@ -80,6 +80,16 @@ function createWindow() {
     title: PRODUCT_NAME,
   });
 
+  // Tastaturfokus zentral: Bekommt das Fenster den Fokus zurück (nach einem
+  // Datei- oder Speichern-Dialog, einer Benachrichtigung oder Alt+Tab), geht
+  // er auch an die Seite. Unter Windows bleibt er sonst manchmal beim
+  // Fenster hängen, und Eingabefelder nehmen keine Tasten mehr an (Electron-
+  // Bug, früher ausgelöst durch window.confirm). Ersetzt die alten
+  // Workarounds pro Button im Renderer.
+  win.on("focus", () => {
+    if (!win.webContents.isDevToolsFocused()) win.webContents.focus();
+  });
+
   // If React build exists, load it; otherwise use fallback HTML
   const distIndex = path.resolve(__dirname, "../dist/index.html");
   try {
@@ -405,19 +415,6 @@ app.whenReady().then(() => {
     return { ok: true, path: filePath, count: report.rows.length };
   });
 
-
-  ipcMain.handle("focus-window", async (evt) => {
-    try {
-      const win = BrowserWindow.fromWebContents(evt.sender);
-      if (win) {
-        win.focus();
-        win.webContents.focus();
-      }
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e?.message || String(e) };
-    }
-  });
 
   // Block "Als Nächstes" im Dashboard.
   ipcMain.handle("get-reminders", async () => {

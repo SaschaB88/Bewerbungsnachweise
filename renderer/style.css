@@ -229,6 +229,8 @@ button, input, select, textarea, a { pointer-events: auto; }
 .nav-title { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 
 .content { min-height: 60vh; position: relative; z-index: 1; }
+/* Ziel für den Fokus, wenn ein Dialog schließt und sein Auslöser weg ist; kein Rahmen um die ganze Seite. */
+.content:focus { outline: none; }
 
 /* Keep sidebar on the left on most widths; optionally adjust below very small sizes */
 /* Desktop-only app: keep sidebar on the left; no mobile collapse */

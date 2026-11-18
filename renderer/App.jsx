@@ -12,6 +12,7 @@ import { createToast, toastReducer } from '../src/toasts.mjs'
 import { focusFirst, trapTabKey } from '../src/focusTrap.mjs'
 import { shortcutFor } from '../src/shortcuts.mjs'
 import { THEME_OPTIONS, loadThemePreference, saveThemePreference, resolveTheme } from '../src/theme.mjs'
+import { DataProvider, useDataActions, useDetailVersion, useResource } from './DataStore.jsx'
 
 // Rückmeldungen als Toasts (Review P4): showToast(text, 'success' | 'info' | 'error')
 const ToastContext = React.createContext(() => {})
@@ -43,23 +44,30 @@ function EmptyState({ title, text, children }) {
   )
 }
 
+// Fokus zurückgeben, wenn ein Dialog oder das Detailpanel schließt. Gibt es
+// das auslösende Element nicht mehr (z. B. der Löschen-Button einer gerade
+// gelöschten Zeile), landet der Fokus im Inhaltsbereich statt im Nichts.
+function restoreFocus(el) {
+  try {
+    if (el && el !== document.body && document.contains(el)) el.focus()
+    else document.querySelector('main.content')?.focus()
+  } catch {}
+}
+
 // Dialog mit Fokusfalle (Review P4): Esc oder Klick neben den Dialog
 // schließt ihn, der Fokus kehrt danach zum auslösenden Element zurück.
+// Den Startfokus setzen Formulare per autoFocus selbst (React fokussiert beim
+// Einfügen, also vor diesem Effect); sonst bekommt ihn das erste Bedienelement.
 function Modal({ label, onClose, children, wide = false, role = 'dialog' }) {
   const ref = React.useRef(null)
   const onCloseRef = React.useRef(onClose)
   onCloseRef.current = onClose
+  // Auslöser beim ersten Rendern merken, bevor autoFocus den Fokus verschiebt.
+  const [returnTo] = useState(() => document.activeElement)
   useEffect(() => {
-    const prev = document.activeElement
-    // Formulare setzen ihren Fokus selbst; sonst das erste Bedienelement.
-    const t = setTimeout(() => {
-      if (ref.current && !ref.current.contains(document.activeElement)) focusFirst(ref.current)
-    }, 0)
-    return () => {
-      clearTimeout(t)
-      try { if (prev && document.contains(prev)) prev.focus() } catch {}
-    }
-  }, [])
+    if (ref.current && !ref.current.contains(document.activeElement)) focusFirst(ref.current)
+    return () => restoreFocus(returnTo)
+  }, [returnTo])
   const onKeyDown = (e) => {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -117,14 +125,7 @@ function useNewApplication() {
 }
 
 function NewApplicationModal({ onClose, onCreated }) {
-  const [tags, setTags] = useState([])
-  useEffect(() => {
-    let alive = true
-    Promise.resolve(window.api?.listTags?.())
-      .then(rows => { if (alive && Array.isArray(rows)) setTags(rows) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [])
+  const tags = useResource('tags').data || []
   return (
     <Modal label="Neue Bewerbung" onClose={onClose} wide>
       <AddApplicationForm tagOptions={tags} onCreated={onCreated} onCancel={onClose} />
@@ -133,6 +134,14 @@ function NewApplicationModal({ onClose, onCreated }) {
 }
 
 export default function App() {
+  return (
+    <DataProvider>
+      <AppShell />
+    </DataProvider>
+  )
+}
+
+function AppShell() {
   const [newAppOpen, setNewAppOpen] = useState(false)
   // Zähler: jede Erhöhung setzt den Fokus in die Suche der Bewerbungsliste.
   const [searchRequest, setSearchRequest] = useState(0)
@@ -183,8 +192,8 @@ export default function App() {
         <aside className="sidebar">
           <div className="nav-title">Navigation</div>
           <nav className="nav" aria-label="Hauptnavigation">
-            <button className={`nav-item ${page==='dashboard'?'active':''}`} aria-current={page==='dashboard' ? 'page' : undefined} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('dashboard'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Dashboard</button>
-            <button className={`nav-item ${page==='applications'?'active':''}`} aria-current={page==='applications' ? 'page' : undefined} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('applications'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Deine Bewerbungen</button>
+            <button className={`nav-item ${page==='dashboard'?'active':''}`} aria-current={page==='dashboard' ? 'page' : undefined} onClick={()=>setPage('dashboard')}>Dashboard</button>
+            <button className={`nav-item ${page==='applications'?'active':''}`} aria-current={page==='applications' ? 'page' : undefined} onClick={()=>setPage('applications')}>Deine Bewerbungen</button>
             <button className={`nav-item ${page==='companies'?'active':''}`} aria-current={page==='companies' ? 'page' : undefined} onClick={()=>setPage('companies')}>Firmen</button>
             <button className={`nav-item ${page==='contacts'?'active':''}`} aria-current={page==='contacts' ? 'page' : undefined} onClick={()=>setPage('contacts')}>Kontakte</button>
             <button className={`nav-item ${page==='actions'?'active':''}`} aria-current={page==='actions' ? 'page' : undefined} onClick={()=>setPage('actions')}>Aktivitäten</button>
@@ -192,7 +201,7 @@ export default function App() {
           </nav>
           <ThemeSwitcher />
         </aside>
-        <main className="content">
+        <main className="content" tabIndex={-1}>
           {page === 'dashboard' && (
             <DashboardView />
           )}
@@ -222,8 +231,6 @@ export default function App() {
           onCreated={() => {
             setNewAppOpen(false)
             showToast('Bewerbung erstellt')
-            // Dashboard-Kennzahlen und Listen neu laden
-            window.dispatchEvent(new Event('statsChanged'))
           }}
         />
       )}
@@ -248,19 +255,7 @@ function Card({ label, value, hint }) {
 // Dashboard-Kennzahlen (Review Punkt 10). Berechnung und Texte kommen aus
 // src/dashboardStats.js im Main-Prozess.
 function useDashboardStats() {
-  const [stats, setStats] = useState(null)
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const s = await window.api?.getDashboardStats?.()
-        if (s) setStats(s)
-      } catch {}
-    }
-    load()
-    window.addEventListener('statsChanged', load)
-    return () => window.removeEventListener('statsChanged', load)
-  }, [])
-  return stats
+  return useResource('stats').data
 }
 
 function KpiCards({ stats }) {
@@ -337,24 +332,11 @@ function OverviewPanel({ stats, onNew }) {
 // Bewerbungen im laufenden Monat. Zählung und Text kommen aus
 // src/monthlyGoal.js im Main-Prozess.
 function MonthlyGoalPanel() {
-  const [progress, setProgress] = useState(null)
+  const progress = useResource('goal').data
+  const { changed } = useDataActions()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState(null)
-
-  async function load() {
-    try {
-      const p = await window.api?.getMonthlyGoal?.()
-      if (p) setProgress(p)
-    } catch {}
-  }
-
-  useEffect(() => {
-    load()
-    const onStatsChanged = () => { load() }
-    window.addEventListener('statsChanged', onStatsChanged)
-    return () => window.removeEventListener('statsChanged', onStatsChanged)
-  }, [])
 
   function startEdit() {
     setDraft(progress?.goal ? String(progress.goal) : '')
@@ -368,7 +350,7 @@ function MonthlyGoalPanel() {
     try {
       await window.api.updateSettings({ monthly_goal: draft.trim() })
       setEditing(false)
-      await load()
+      changed('settings')
     } catch (err) {
       setError(userMessage(err))
     }
@@ -437,21 +419,7 @@ const NEXT_UP_GROUPS = [
 function NextUpPanel() {
   const openDetail = useOpenDetail()
   const showToast = useToast()
-  const [data, setData] = useState(null)
-
-  async function load() {
-    try {
-      const d = await window.api?.getReminders?.()
-      if (d) setData(d)
-    } catch {}
-  }
-
-  useEffect(() => {
-    load()
-    const onStatsChanged = () => { load() }
-    window.addEventListener('statsChanged', onStatsChanged)
-    return () => window.removeEventListener('statsChanged', onStatsChanged)
-  }, [])
+  const data = useResource('reminders').data
 
   async function exportIcs(item) {
     try {
@@ -520,27 +488,17 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
   const openDetail = useOpenDetail()
   const showToast = useToast()
   const openNewApplication = useNewApplication()
-  const [apps, setApps] = useState([])
+  const { changed, removeItem } = useDataActions()
+  const appsResource = useResource('applications')
+  const apps = appsResource.data || []
+  const { loading, error: loadError } = appsResource
   const statusOptions = useStatusOptions()
-  const [tags, setTags] = useState([])
+  const tags = useResource('tags').data || []
   // Suche, Filter und Sortierung (Review Punkt 11) bleiben für die Sitzung
   // erhalten, auch wenn man zwischendurch eine andere Seite öffnet.
   const [filters, setFilters] = useSessionState('applications.filters', DEFAULT_FILTERS)
   const [sort, setSort] = useSessionState('applications.sort', DEFAULT_SORT)
   const searchRef = React.useRef(null)
-  const reloadTags = async () => {
-    try {
-      const rows = await (window.api?.listTags?.() || Promise.resolve([]))
-      setTags(Array.isArray(rows) ? rows : [])
-    } catch {}
-  }
-  const reloadApps = async () => {
-    try {
-      const rows = await (window.api?.listApplications?.() || Promise.resolve([]))
-      setApps(rows)
-    } catch {}
-    reloadTags()
-  }
   const statusOrder = statusOptions.map(o => o.value)
   const visibleApps = sortApplications(filterApplications(apps, filters), sort, statusOrder)
   const sources = distinctSources(apps)
@@ -548,8 +506,8 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
   const filtersActive = hasActiveFilters(filters)
   const setFilter = (name, value) => setFilters(prev => ({ ...prev, [name]: value }))
 
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const [actionError, setError] = useState(null)
+  const error = loadError || actionError
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
   // { id, loading, message } – what else gets deleted together with confirmItem
@@ -573,29 +531,6 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
     setConfirmItem(null)
     setDeleteImpact(null)
   }
-
-  useEffect(() => {
-    let mounted = true
-    async function load() {
-      try {
-        const rows = await (window.api?.listApplications?.() || Promise.resolve([]))
-        if (mounted) setApps(rows)
-      } catch (e) {
-        if (mounted) setError(userMessage(e))
-      } finally {
-        if (mounted) setLoading(false)
-      }
-    }
-    load()
-    reloadTags()
-    // Änderungen an anderer Stelle (z. B. Status in der Detailseite) neu laden.
-    const onStatsChanged = () => { if (mounted) reloadApps() }
-    window.addEventListener('statsChanged', onStatsChanged)
-    return () => {
-      mounted = false
-      window.removeEventListener('statsChanged', onStatsChanged)
-    }
-  }, [])
 
   // Strg+F (in App ausgewertet) springt in die Suche, auch direkt nach dem
   // Seitenwechsel, sobald die Liste geladen ist.
@@ -744,7 +679,7 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
                         )}
                       </td>
                       <td>{a.role || ''}</td>
-                      <td><StatusQuickSelect app={a} options={statusOptions} onChanged={reloadApps} disabled={editItem?.id === a.id} /></td>
+                      <td><StatusQuickSelect app={a} options={statusOptions} disabled={editItem?.id === a.id} /></td>
                       <td>
                         {a.url ? <a className="link" href={a.url} target="_blank" rel="noreferrer">Link</a> : ''}
                       </td>
@@ -777,10 +712,9 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
             item={editItem}
             tagOptions={tags}
             onCancel={() => setEditItem(null)}
-            onSaved={async () => {
+            onSaved={() => {
               setEditItem(null)
               showToast('Bewerbung aktualisiert')
-              await reloadApps()
             }}
           />
         </Modal>
@@ -803,15 +737,9 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
                 try {
                   await window.api.deleteApplication(confirmItem.id)
                   closeDeleteDialog()
-                  setApps(prev => prev.filter(x => x.id !== confirmItem.id))
-                  reloadTags()
+                  removeItem('applications', confirmItem.id)
+                  changed('application')
                   showToast('Bewerbung gelöscht')
-                  // Notify dashboard to refresh KPIs
-                  try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-                  // Reset focus state after deletion
-                  try { document.activeElement && document.activeElement.blur() } catch {}
-                  try { await window.api.focusWindow?.() } catch {}
-                  setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
                 } catch (e) {
                   setError(userMessage(e))
                 }
@@ -824,24 +752,9 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
   )
 }
 
-// Firmen für Auswahllisten; lädt bei jeder Datenänderung neu (Review Punkt 13).
+// Firmen für Auswahllisten aus dem gemeinsamen Store (Review Punkt 13).
 function useCompanies() {
-  const [companies, setCompanies] = useState([])
-  useEffect(() => {
-    let alive = true
-    const load = async () => {
-      try {
-        const rows = await window.api?.listCompanies?.()
-        if (alive) setCompanies(Array.isArray(rows) ? rows : [])
-      } catch {
-        if (alive) setCompanies([])
-      }
-    }
-    load()
-    window.addEventListener('statsChanged', load)
-    return () => { alive = false; window.removeEventListener('statsChanged', load) }
-  }, [])
-  return companies
+  return useResource('companies').data || []
 }
 
 // Vorschläge für das Feld "Unternehmen": vorhandene Firmen werden über den
@@ -867,45 +780,19 @@ function applicationLabel(app) {
 }
 
 function ContactsPage() {
-  const [contacts, setContacts] = useState([])
-  const [applications, setApplications] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const contactsResource = useResource('contacts')
+  const appsResource = useResource('applications')
+  const contacts = contactsResource.data || []
+  const applications = appsResource.data || []
+  const loading = contactsResource.loading || appsResource.loading
+  const [actionError, setError] = useState(null)
+  const error = contactsResource.error || appsResource.error || actionError
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
   const openDetail = useOpenDetail()
   const flash = useToast()
-
-  const mountedRef = React.useRef(true)
-
-  const load = React.useCallback(async (withSpinner = false) => {
-    if (withSpinner) setLoading(true)
-    if (mountedRef.current) setError(null)
-    try {
-      const contactPromise = window.api?.listContacts?.() || Promise.resolve([])
-      const appPromise = window.api?.listApplications?.() || Promise.resolve([])
-      const [contactRows, appRows] = await Promise.all([contactPromise, appPromise])
-      if (!mountedRef.current) return
-      setContacts(contactRows)
-      setApplications(appRows)
-    } catch (err) {
-      if (mountedRef.current) setError(userMessage(err))
-    } finally {
-      if (withSpinner && mountedRef.current) setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    mountedRef.current = true
-    load(true)
-    const onStatsChanged = () => { load(false) }
-    window.addEventListener('statsChanged', onStatsChanged)
-    return () => {
-      mountedRef.current = false
-      window.removeEventListener('statsChanged', onStatsChanged)
-    }
-  }, [load])
+  const { changed, removeItem } = useDataActions()
 
   return (
     <div>
@@ -924,10 +811,9 @@ function ContactsPage() {
           <ContactForm
             applications={applications}
             onCancel={() => setShowForm(false)}
-            onSaved={async () => {
+            onSaved={() => {
               setShowForm(false)
               flash('Kontakt gespeichert')
-              try { window.dispatchEvent(new Event('statsChanged')) } catch {}
             }}
           />
         </Modal>
@@ -996,10 +882,9 @@ function ContactsPage() {
             applications={applications}
             item={editItem}
             onCancel={() => setEditItem(null)}
-            onSaved={async () => {
+            onSaved={() => {
               setEditItem(null)
               flash('Kontakt aktualisiert')
-              try { window.dispatchEvent(new Event('statsChanged')) } catch {}
             }}
           />
         </Modal>
@@ -1020,11 +905,9 @@ function ContactsPage() {
                 try {
                   await window.api.deleteContact(confirmItem.id)
                   setConfirmItem(null)
-                  setContacts(prev => prev.filter(x => x.id !== confirmItem.id))
+                  removeItem('contacts', confirmItem.id)
+                  changed('contact')
                   flash('Kontakt gelöscht')
-                  try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-                  try { await window.api.focusWindow?.() } catch {}
-                  try { document.activeElement && document.activeElement.blur() } catch {}
                 } catch (e) {
                   setError(userMessage(e))
                 }
@@ -1054,19 +937,12 @@ function contactFormValues(item, fixedApplication) {
 // fixedApplication (Detailpanel) ist die Bewerbung fest vorgegeben.
 function ContactForm({ item = null, applications = [], fixedApplication = null, onSaved, onCancel }) {
   const companies = useCompanies()
+  const { changed } = useDataActions()
   const [form, setForm] = useState(() => contactFormValues(item, fixedApplication))
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
-  const nameRef = React.useRef(null)
   const idBase = React.useId()
   const fid = (name) => `${idBase}-${name}`
-
-  useEffect(() => {
-    setTimeout(() => { try { nameRef.current?.focus() } catch {} }, 0)
-    const onHardFocus = () => { try { nameRef.current?.focus() } catch {} }
-    window.addEventListener('hardFocusReset', onHardFocus)
-    return () => window.removeEventListener('hardFocusReset', onHardFocus)
-  }, [])
 
   useEffect(() => { setForm(contactFormValues(item, fixedApplication)) }, [item, fixedApplication])
 
@@ -1120,6 +996,7 @@ function ContactForm({ item = null, applications = [], fixedApplication = null, 
       if (item) await window.api.updateContact({ id: item.id, ...payload })
       else await window.api.createContact(payload)
       if (!item) setForm(contactFormValues(null, fixedApplication))
+      changed('contact')
       onSaved && onSaved()
     } catch (err) {
       setError(userMessage(err))
@@ -1141,7 +1018,7 @@ function ContactForm({ item = null, applications = [], fixedApplication = null, 
       <div className="form-grid">
         <div className="form-row">
           <label htmlFor={fid('name')}>Name*:</label>
-          <input id={fid('name')} ref={nameRef} name="name" value={form.name} onChange={onChange} placeholder="z. B. Alex Doe" required />
+          <input id={fid('name')} autoFocus name="name" value={form.name} onChange={onChange} placeholder="z. B. Alex Doe" required />
         </div>
         <div className="form-row">
           <label htmlFor={fid('companyId')}>Firma:</label>
@@ -1199,37 +1076,15 @@ function ContactForm({ item = null, applications = [], fixedApplication = null, 
 // --- Firmen (Review Punkt 13) ------------------------------------------------
 
 function CompaniesPage() {
-  const [companies, setCompanies] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const companiesResource = useResource('companies')
+  const companies = companiesResource.data || []
+  const { loading, error } = companiesResource
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
   const [deleteError, setDeleteError] = useState(null)
   const flash = useToast()
-
-  const load = React.useCallback(async () => {
-    try {
-      const rows = await window.api?.listCompanies?.()
-      setCompanies(Array.isArray(rows) ? rows : [])
-      setError(null)
-    } catch (err) {
-      setError(userMessage(err))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    load()
-    window.addEventListener('statsChanged', load)
-    return () => window.removeEventListener('statsChanged', load)
-  }, [load])
-
-  const changed = (message) => {
-    flash(message)
-    try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-  }
+  const { changed, removeItem } = useDataActions()
 
   return (
     <div>
@@ -1247,7 +1102,7 @@ function CompaniesPage() {
         <Modal label="Neue Firma" onClose={() => setShowForm(false)}>
           <CompanyForm
             onCancel={() => setShowForm(false)}
-            onSaved={() => { setShowForm(false); changed('Firma gespeichert') }}
+            onSaved={() => { setShowForm(false); flash('Firma gespeichert') }}
           />
         </Modal>
       )}
@@ -1308,7 +1163,7 @@ function CompaniesPage() {
           <CompanyForm
             item={editItem}
             onCancel={() => setEditItem(null)}
-            onSaved={() => { setEditItem(null); changed('Firma aktualisiert') }}
+            onSaved={() => { setEditItem(null); flash('Firma aktualisiert') }}
           />
         </Modal>
       )}
@@ -1330,7 +1185,9 @@ function CompaniesPage() {
                 try {
                   await window.api.deleteCompany(confirmItem.id)
                   setConfirmItem(null)
-                  changed('Firma gelöscht')
+                  removeItem('companies', confirmItem.id)
+                  changed('company')
+                  flash('Firma gelöscht')
                 } catch (e) {
                   setDeleteError(userMessage(e))
                 }
@@ -1357,10 +1214,9 @@ function CompanyForm({ item = null, onSaved, onCancel }) {
   const [submitting, setSubmitting] = useState(false)
   const idBase = React.useId()
   const fid = (name) => `${idBase}-${name}`
-  const nameRef = React.useRef(null)
+  const { changed } = useDataActions()
 
   useEffect(() => { setForm(companyFormValues(item)) }, [item])
-  useEffect(() => { setTimeout(() => { try { nameRef.current?.focus() } catch {} }, 0) }, [])
 
   function onChange(e) {
     const { name, value } = e.target
@@ -1384,6 +1240,7 @@ function CompanyForm({ item = null, onSaved, onCancel }) {
       setSubmitting(true)
       if (item) await window.api.updateCompany({ id: item.id, ...payload })
       else await window.api.createCompany(payload)
+      changed('company')
       onSaved && onSaved()
     } catch (err) {
       setError(userMessage(err))
@@ -1395,7 +1252,7 @@ function CompanyForm({ item = null, onSaved, onCancel }) {
   const text = (name, label, opts = {}) => (
     <div className={`form-row${opts.full ? ' full' : ''}`}>
       <label htmlFor={fid(name)}>{label}:</label>
-      <input id={fid(name)} ref={name === 'name' ? nameRef : undefined} name={name} value={form[name]} onChange={onChange} placeholder={opts.placeholder} required={opts.required} />
+      <input id={fid(name)} autoFocus={name === 'name'} name={name} value={form[name]} onChange={onChange} placeholder={opts.placeholder} required={opts.required} />
     </div>
   )
 
@@ -1432,24 +1289,14 @@ function CompanyForm({ item = null, onSaved, onCancel }) {
 // Verknüpft einen vorhandenen Kontakt mit einer Bewerbung (Detailpanel).
 // Kontakte derselben Firma stehen oben.
 function LinkContactForm({ application, linkedIds, onLinked, onCancel }) {
-  const [contacts, setContacts] = useState(null)
+  const contactsResource = useResource('contacts')
+  const contacts = contactsResource.loading ? null : (contactsResource.data || [])
+  const { changed } = useDataActions()
   const [selected, setSelected] = useState('')
-  const [error, setError] = useState(null)
+  const [actionError, setError] = useState(null)
+  const error = contactsResource.error || actionError
   const [submitting, setSubmitting] = useState(false)
   const selectId = React.useId()
-
-  useEffect(() => {
-    let alive = true
-    ;(async () => {
-      try {
-        const rows = await window.api?.listContacts?.()
-        if (alive) setContacts(Array.isArray(rows) ? rows : [])
-      } catch (err) {
-        if (alive) setError(userMessage(err))
-      }
-    })()
-    return () => { alive = false }
-  }, [])
 
   const candidates = (contacts || []).filter(c => !linkedIds.includes(c.id))
   const sameCompany = candidates.filter(c => c.company_id && c.company_id === application.company_id)
@@ -1467,6 +1314,7 @@ function LinkContactForm({ application, linkedIds, onLinked, onCancel }) {
     try {
       setSubmitting(true)
       await window.api.linkContact(contact.id, application.id)
+      changed('contact')
       onLinked && onLinked(contact.name)
     } catch (err) {
       setError(userMessage(err))
@@ -1539,10 +1387,14 @@ function isUpcoming(value) {
 
 function ActionsPage() {
   const openDetail = useOpenDetail();
-  const [activities, setActivities] = useState([]);
-  const [applications, setApplications] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const activitiesResource = useResource('activities');
+  const appsResource = useResource('applications');
+  const activities = activitiesResource.data || [];
+  const applications = appsResource.data || [];
+  const loading = activitiesResource.loading || appsResource.loading;
+  const [actionError, setError] = useState(null);
+  const error = activitiesResource.error || appsResource.error || actionError;
+  const { changed, removeItem } = useDataActions();
   const [showForm, setShowForm] = useState(false);
   const showToast = useToast();
   const openNewApplication = useNewApplication();
@@ -1550,36 +1402,6 @@ function ActionsPage() {
   const [confirmItem, setConfirmItem] = useState(null);
   const [typeFilter, setTypeFilter] = useState('');
   const typeOptions = useActivityTypeOptions();
-
-  const mountedRef = React.useRef(true);
-
-  const load = React.useCallback(async (withSpinner = false) => {
-    if (withSpinner) setLoading(true);
-    if (mountedRef.current) setError(null);
-    try {
-      const activityPromise = window.api?.listActivities?.() || Promise.resolve([]);
-      const appPromise = window.api?.listApplications?.() || Promise.resolve([]);
-      const [activityRows, appRows] = await Promise.all([activityPromise, appPromise]);
-      if (!mountedRef.current) return;
-      setActivities(activityRows);
-      setApplications(appRows);
-    } catch (err) {
-      if (mountedRef.current) setError(userMessage(err));
-    } finally {
-      if (withSpinner && mountedRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    load(true);
-    const onStatsChanged = () => { load(false); };
-    window.addEventListener('statsChanged', onStatsChanged);
-    return () => {
-      mountedRef.current = false;
-      window.removeEventListener('statsChanged', onStatsChanged);
-    };
-  }, [load]);
 
   const hasApplications = applications.length > 0;
   // Auswertung nach Art (Review Punkt 15): Anzahl je Typ und Filter.
@@ -1607,11 +1429,9 @@ function ActionsPage() {
           <ActivityForm
             applications={applications}
             onCancel={() => setShowForm(false)}
-            onSaved={async () => {
+            onSaved={() => {
               setShowForm(false);
               showToast('Aktivität gespeichert');
-              await load(false);
-              try { window.dispatchEvent(new Event('statsChanged')); } catch {}
             }}
           />
         </Modal>
@@ -1720,11 +1540,9 @@ function ActionsPage() {
             applications={applications}
             item={editItem}
             onCancel={() => setEditItem(null)}
-            onSaved={async () => {
+            onSaved={() => {
               setEditItem(null);
               showToast('Aktivität aktualisiert');
-              await load(false);
-              try { window.dispatchEvent(new Event('statsChanged')); } catch {}
             }}
           />
         </Modal>
@@ -1741,12 +1559,9 @@ function ActionsPage() {
                 try {
                   await window.api.deleteActivity(confirmItem.id);
                   setConfirmItem(null);
-                  setActivities(prev => prev.filter(a => a.id !== confirmItem.id));
+                  removeItem('activities', confirmItem.id);
+                  changed('activity');
                   showToast('Aktivität gelöscht');
-                  await load(false);
-                  try { window.dispatchEvent(new Event('statsChanged')); } catch {}
-                  try { await window.api.focusWindow?.(); } catch {}
-                  try { document.activeElement && document.activeElement.blur(); } catch {}
                 } catch (err) {
                   setError(userMessage(err));
                 }
@@ -1813,16 +1628,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
   const [form, setForm] = useState(() => activityFormState(item, applications))
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
-  const typeRef = React.useRef(null)
+  const { changed } = useDataActions()
   const idBase = React.useId()
   const fid = (name) => `${idBase}-activity-${name}`
-
-  useEffect(() => {
-    setTimeout(() => { try { typeRef.current?.focus() } catch {} }, 0)
-    const onHardFocus = () => { try { typeRef.current?.focus() } catch {} }
-    window.addEventListener('hardFocusReset', onHardFocus)
-    return () => window.removeEventListener('hardFocusReset', onHardFocus)
-  }, [])
 
   useEffect(() => {
     if (item) setForm(activityFormState(item, applications))
@@ -1883,6 +1691,7 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
         await window.api.createActivity(payload)
         setForm(prev => ({ ...activityFormState(null, applications), applicationId: prev.applicationId }))
       }
+      changed('activity')
       onSaved && onSaved()
     } catch (err) {
       setError(userMessage(err))
@@ -1920,7 +1729,7 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
           <label htmlFor={fid('type')}>Art*:</label>
           <select
             id={fid('type')}
-            ref={typeRef}
+            autoFocus
             name="type"
             value={form.type}
             onChange={onChange}
@@ -2050,7 +1859,8 @@ function useStatusOptions() {
 // Formular der heutige Tag eingetragen.
 // disabled: während die Bewerbung im Formular bearbeitet wird, damit Tabelle
 // und Formular den Status nicht gegeneinander ändern.
-function StatusQuickSelect({ app, options, onChanged, disabled = false }) {
+function StatusQuickSelect({ app, options, disabled = false }) {
+  const { changed } = useDataActions()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   // Gewählter Status, bis die Tabelle neu geladen ist. Ohne das springt die
@@ -2069,8 +1879,7 @@ function StatusQuickSelect({ app, options, onChanged, disabled = false }) {
       const payload = { id: app.id, status: next }
       if (app.status === 'planned' && next !== 'planned' && !app.applied_at) payload.applied_at = todayDayString()
       await window.api.updateApplication(payload)
-      try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-      onChanged && (await onChanged())
+      changed('application')
     } catch (err) {
       setPending(null)
       setError(userMessage(err))
@@ -2309,15 +2118,7 @@ function AddApplicationForm({ onCreated, onCancel, tagOptions = [] }) {
   const fieldOptions = useApplicationFieldOptions()
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
-  const companyRef = React.useRef(null)
-
-  useEffect(() => {
-    // Autofocus company on mount
-    setTimeout(() => { try { companyRef.current?.focus() } catch {} }, 0)
-    const onHardFocus = () => { try { companyRef.current?.focus() } catch {} }
-    window.addEventListener('hardFocusReset', onHardFocus)
-    return () => window.removeEventListener('hardFocusReset', onHardFocus)
-  }, [])
+  const { changed } = useDataActions()
 
   function onChange(e) {
     setForm(prev => applyApplicationFormChange(prev, e))
@@ -2342,7 +2143,7 @@ function AddApplicationForm({ onCreated, onCancel, tagOptions = [] }) {
         tags: parseTagInput(form.tags),
         ...applicationExtraPayload(form),
       })
-      try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+      changed('application')
       setForm({ company: '', role: '', status: 'planned', url: '', notes: '', tags: '', ...applicationExtraFormValues() })
       onCreated && onCreated()
     } catch (err) {
@@ -2361,7 +2162,7 @@ function AddApplicationForm({ onCreated, onCancel, tagOptions = [] }) {
       <div className="form-grid">
         <div className="form-row">
           <label htmlFor="new-app-company">Unternehmen*:</label>
-          <input id="new-app-company" ref={companyRef} placeholder="z. B. OpenAI" name="company" value={form.company} onChange={onChange} list="company-options-new" autoComplete="off" required />
+          <input id="new-app-company" autoFocusplaceholder="z. B. OpenAI" name="company" value={form.company} onChange={onChange} list="company-options-new" autoComplete="off" required />
           <CompanyDatalist id="company-options-new" />
         </div>
         <div className="form-row">
@@ -2408,14 +2209,7 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
   const fieldOptions = useApplicationFieldOptions()
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
-  const companyRef = React.useRef(null)
-
-  useEffect(() => {
-    setTimeout(() => { try { companyRef.current?.focus() } catch {} }, 0)
-    const onHardFocus = () => { try { companyRef.current?.focus() } catch {} }
-    window.addEventListener('hardFocusReset', onHardFocus)
-    return () => window.removeEventListener('hardFocusReset', onHardFocus)
-  }, [])
+  const { changed } = useDataActions()
 
   function onChange(e) {
     setForm(prev => applyApplicationFormChange(prev, e))
@@ -2446,7 +2240,7 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
         tags: parseTagInput(form.tags),
         ...applicationExtraPayload(form),
       })
-      try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+      changed('application')
       onSaved && onSaved()
     } catch (err) {
       setError(userMessage(err))
@@ -2464,7 +2258,7 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
       <div className="form-grid">
         <div className="form-row">
           <label htmlFor={`edit-app-${item.id}-company`}>Unternehmen*:</label>
-          <input id={`edit-app-${item.id}-company`} ref={companyRef} name="company" value={form.company} onChange={onChange} list="company-options-edit" autoComplete="off" required />
+          <input id={`edit-app-${item.id}-company`} autoFocus name="company" value={form.company} onChange={onChange} list="company-options-edit" autoComplete="off" required />
           <CompanyDatalist id="company-options-edit" />
         </div>
         <div className="form-row">
@@ -2568,33 +2362,24 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
   const [error, setError] = useState(null)
   const [form, setForm] = useState(null) // null | 'activity' | 'contact' | 'link'
   const showToast = useToast()
+  const { changed } = useDataActions()
   const statusOptions = useStatusOptions()
   const fieldOptions = useApplicationFieldOptions()
   const closeRef = React.useRef(null)
   const drawerRef = React.useRef(null)
   const formRef = React.useRef(form)
   formRef.current = form
-
-  const load = React.useCallback(async () => {
-    try {
-      const full = await window.api.getApplicationFull(applicationId)
-      setData(full || null)
-      setError(null)
-    } catch (err) {
-      setError(userMessage(err))
-    } finally {
-      setLoading(false)
-    }
-  }, [applicationId])
+  // Steigt bei jeder Änderung, die diese Seite betrifft (Store, siehe AFFECTS).
+  const detailVersion = useDetailVersion()
 
   useEffect(() => {
-    setLoading(true)
-    setForm(null)
-    load()
-    const onChanged = () => { load() }
-    window.addEventListener('statsChanged', onChanged)
-    return () => window.removeEventListener('statsChanged', onChanged)
-  }, [load])
+    let alive = true
+    Promise.resolve(window.api.getApplicationFull(applicationId))
+      .then(full => { if (alive) { setData(full || null); setError(null) } })
+      .catch(err => { if (alive) setError(userMessage(err)) })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [applicationId, detailVersion])
 
   // Beim Öffnen wandert der Fokus ins Panel, beim Schließen zurück.
   // Esc schließt erst ein offenes Formular, dann das Panel.
@@ -2610,7 +2395,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
-      try { prev && prev.focus && prev.focus() } catch {}
+      restoreFocus(prev)
     }
   }, [onClose])
 
@@ -2624,11 +2409,11 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
   const openDetail = useOpenDetail()
   const tags = (Array.isArray(data?.tags) ? data.tags : []).map(t => t?.name).filter(Boolean)
 
+  // Die Formulare melden ihre Änderung selbst an den Store; der lädt dieses
+  // Panel und die betroffenen Listen neu.
   const saved = (message) => {
     setForm(null)
     showToast(message)
-    // lädt Panel, Listen und Dashboard neu
-    try { window.dispatchEvent(new Event('statsChanged')) } catch {}
   }
 
   // Eigene (abweichende) Anschrift der Bewerbung, sonst die der Firma.
@@ -2638,6 +2423,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
   async function unlinkContact(contact) {
     try {
       await window.api.unlinkContact(contact.id, a.id)
+      changed('contact')
       saved(`Verknüpfung mit ${contact.name} gelöst`)
     } catch (err) {
       setError(userMessage(err))
@@ -2673,7 +2459,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
         {a && (
           <div className="drawer-content">
             <div className="detail-status-row">
-              <StatusQuickSelect app={a} options={statusOptions} onChanged={load} />
+              <StatusQuickSelect app={a} options={statusOptions} />
               {a.archived && <span className="badge">Archiviert</span>}
               {a.url && <ExternalLink value={a.url} label="Stellenanzeige öffnen" />}
             </div>
@@ -2859,6 +2645,12 @@ function DocumentsSection({ application, documents, onChanged, onError }) {
   }, [application.id, application.job_ad_text])
 
   const fail = (err) => onError(userMessage(err))
+  const { changed } = useDataActions()
+  // Dokumente und Anzeigentext betreffen nur die Detailseite.
+  const done = (message) => {
+    changed('document')
+    onChanged(message)
+  }
 
   async function run(action) {
     try { await action() } catch (err) { fail(err) }
@@ -2872,7 +2664,7 @@ function DocumentsSection({ application, documents, onChanged, onError }) {
       if (res?.reason === 'canceled') return
       setProblems(Array.isArray(res?.errors) ? res.errors : [])
       const count = Array.isArray(res?.added) ? res.added.length : 0
-      if (count > 0) onChanged(count === 1 ? 'Dokument angehängt' : `${count} Dokumente angehängt`)
+      if (count > 0) done(count === 1 ? 'Dokument angehängt' : `${count} Dokumente angehängt`)
     } catch (err) {
       fail(err)
     } finally {
@@ -2883,7 +2675,7 @@ function DocumentsSection({ application, documents, onChanged, onError }) {
   async function changeKind(doc, value) {
     await run(async () => {
       await window.api.updateDocument({ id: doc.id, kind: value })
-      onChanged('Art geändert')
+      done('Art geändert')
     })
   }
 
@@ -2891,7 +2683,7 @@ function DocumentsSection({ application, documents, onChanged, onError }) {
     setConfirmId(null)
     await run(async () => {
       await window.api.deleteDocument(doc.id)
-      onChanged(`„${doc.original_name}“ entfernt`)
+      done(`„${doc.original_name}“ entfernt`)
     })
   }
 
@@ -2899,7 +2691,7 @@ function DocumentsSection({ application, documents, onChanged, onError }) {
     e.preventDefault()
     await run(async () => {
       await window.api.updateApplication({ id: application.id, job_ad_text: adText })
-      onChanged('Anzeigentext gespeichert')
+      done('Anzeigentext gespeichert')
     })
   }
 

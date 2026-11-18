@@ -170,9 +170,6 @@ contextBridge.exposeInMainWorld("api", {
   exportActivityIcs: async (activityId) => {
     return await ipcRenderer.invoke("export-activity-ics", activityId);
   },
-  focusWindow: async () => {
-    return await ipcRenderer.invoke("focus-window");
-  },
 });
 
 
