@@ -6,6 +6,7 @@ import {
 } from '../src/applicationFilter.mjs'
 import { activityDetail, buildTimeline, formatTimelineDate, safeHttpUrl, safeMailto, safeTel } from '../src/applicationTimeline.mjs'
 import { validateApplicationForm } from '../src/applicationForm.mjs'
+import { userMessage } from '../src/userMessage.mjs'
 
 export default function App() {
   const [showForm, setShowForm] = useState(false)
@@ -32,7 +33,7 @@ export default function App() {
             <button className={`nav-item ${page==='applications'?'active':''}`} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('applications'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Deine Bewerbungen</button>
             <button className={`nav-item ${page==='companies'?'active':''}`} onClick={()=>setPage('companies')}>Firmen</button>
             <button className={`nav-item ${page==='contacts'?'active':''}`} onClick={()=>setPage('contacts')}>Kontakte</button>
-            <button className={`nav-item ${page==='actions'?'active':''}`} onClick={()=>setPage('actions')}>Aktionen</button>
+            <button className={`nav-item ${page==='actions'?'active':''}`} onClick={()=>setPage('actions')}>Aktivitäten</button>
             <button className={`nav-item ${page==='proof'?'active':''}`} onClick={()=>setPage('proof')}>Nachweis</button>
           </nav>
         </aside>
@@ -210,8 +211,7 @@ function MonthlyGoalPanel() {
       setEditing(false)
       await load()
     } catch (err) {
-      const msg = err?.message || String(err)
-      setError(msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setError(userMessage(err))
     }
   }
 
@@ -300,8 +300,7 @@ function NextUpPanel() {
       const res = await window.api.exportActivityIcs(item.activity_id)
       if (res?.ok) setMessage(`Kalenderdatei gespeichert: ${res.path}`)
     } catch (err) {
-      const msg = err?.message || String(err)
-      setMessage(msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setMessage(userMessage(err))
     }
   }
 
@@ -443,7 +442,7 @@ function ApplicationsPage({ onBack }) {
         const rows = await (window.api?.listApplications?.() || Promise.resolve([]))
         if (mounted) setApps(rows)
       } catch (e) {
-        if (mounted) setError(e?.message || String(e))
+        if (mounted) setError(userMessage(e))
       } finally {
         if (mounted) setLoading(false)
       }
@@ -496,7 +495,7 @@ function ApplicationsPage({ onBack }) {
           }} />
         </div>
       )}
-  {loading && <p>Lade…</p>}
+  {loading && <p>Lädt…</p>}
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         apps.length === 0 ? (
@@ -658,7 +657,7 @@ function ApplicationsPage({ onBack }) {
         <div className="modal-backdrop" onClick={closeDeleteDialog}>
           <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <h2>Eintrag löschen?</h2>
-            <p>Möchtest du die Bewerbung “{confirmItem.company}” wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
+            <p>Möchtest du die Bewerbung „{confirmItem.company}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
             {deleteImpact?.loading && <p>Prüfe zugehörige Aktivitäten und Kontakte…</p>}
             {deleteImpact && !deleteImpact.loading && deleteImpact.message && (
               <p><strong>{deleteImpact.message}</strong></p>
@@ -683,7 +682,7 @@ function ApplicationsPage({ onBack }) {
                     try { await window.api.focusWindow?.() } catch {}
                     setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
                   } catch (e) {
-                    setError(e?.message || String(e))
+                    setError(userMessage(e))
                   }
                 }}
               >Löschen</button>
@@ -761,7 +760,7 @@ function ContactsPage() {
       setContacts(contactRows)
       setApplications(appRows)
     } catch (err) {
-      if (mountedRef.current) setError(err?.message || String(err))
+      if (mountedRef.current) setError(userMessage(err))
     } finally {
       if (withSpinner && mountedRef.current) setLoading(false)
     }
@@ -911,7 +910,7 @@ function ContactsPage() {
                     try { await window.api.focusWindow?.() } catch {}
                     try { document.activeElement && document.activeElement.blur() } catch {}
                   } catch (e) {
-                    setError(e?.message || String(e))
+                    setError(userMessage(e))
                   }
                 }}
               >Löschen</button>
@@ -1008,7 +1007,7 @@ function ContactForm({ item = null, applications = [], fixedApplication = null, 
       if (!item) setForm(contactFormValues(null, fixedApplication))
       onSaved && onSaved()
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -1100,7 +1099,7 @@ function CompaniesPage() {
       setCompanies(Array.isArray(rows) ? rows : [])
       setError(null)
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setLoading(false)
     }
@@ -1222,7 +1221,7 @@ function CompaniesPage() {
                     setConfirmItem(null)
                     changed('Firma gelöscht')
                   } catch (e) {
-                    setDeleteError(e?.message || String(e))
+                    setDeleteError(userMessage(e))
                   }
                 }}
               >Löschen</button>
@@ -1277,7 +1276,7 @@ function CompanyForm({ item = null, onSaved, onCancel }) {
       else await window.api.createCompany(payload)
       onSaved && onSaved()
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -1336,7 +1335,7 @@ function LinkContactForm({ application, linkedIds, onLinked, onCancel }) {
         const rows = await window.api?.listContacts?.()
         if (alive) setContacts(Array.isArray(rows) ? rows : [])
       } catch (err) {
-        if (alive) setError(err?.message || String(err))
+        if (alive) setError(userMessage(err))
       }
     })()
     return () => { alive = false }
@@ -1360,7 +1359,7 @@ function LinkContactForm({ application, linkedIds, onLinked, onCancel }) {
       await window.api.linkContact(contact.id, application.id)
       onLinked && onLinked(contact.name)
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -1454,7 +1453,7 @@ function ActionsPage() {
       setActivities(activityRows);
       setApplications(appRows);
     } catch (err) {
-      if (mountedRef.current) setError(err?.message || String(err));
+      if (mountedRef.current) setError(userMessage(err));
     } finally {
       if (withSpinner && mountedRef.current) setLoading(false);
     }
@@ -1483,8 +1482,8 @@ function ActionsPage() {
   return (
     <div>
       <header>
-        <h1>Aktivitaeten</h1>
-        <p>Verwalte Follow-ups, Gespraeche und weitere Aktionen.</p>
+        <h1>Aktivitäten</h1>
+        <p>Gespräche, Nachfassen und weitere Schritte zu deinen Bewerbungen.</p>
         <div className="actions">
           <button
             className="btn btn-primary"
@@ -1496,10 +1495,10 @@ function ActionsPage() {
               setShowForm(v => !v);
               setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')); }, 10);
             }}
-          >{showForm ? 'Schliessen' : 'Aktivitaet erfassen'}</button>
+          >{showForm ? 'Schließen' : 'Aktivität erfassen'}</button>
         </div>
         {!hasApplications && (
-          <p className="notice" style={{ marginTop: 12 }}>Lege zuerst eine Bewerbung an, um Aktivitaeten zu erfassen.</p>
+          <p className="notice" style={{ marginTop: 12 }}>Lege zuerst eine Bewerbung an, um Aktivitäten zu erfassen.</p>
         )}
       </header>
       {notice && <p className="notice">{notice}</p>}
@@ -1509,7 +1508,7 @@ function ActionsPage() {
             applications={applications}
             onSaved={async () => {
               setShowForm(false);
-              setNotice('Aktivitaet gespeichert');
+              setNotice('Aktivität gespeichert');
               setTimeout(() => setNotice(null), 2500);
               await load(false);
               try { window.dispatchEvent(new Event('statsChanged')); } catch {}
@@ -1517,11 +1516,11 @@ function ActionsPage() {
           />
         </div>
       )}
-      {loading && <p>Laedt...</p>}
+      {loading && <p>Lädt…</p>}
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         activities.length === 0 ? (
-          <p>Keine Aktivitaeten gespeichert.</p>
+          <p>Keine Aktivitäten gespeichert.</p>
         ) : (
           <div className="panel">
             <div className="actions" style={{ marginBottom: 12 }}>
@@ -1537,7 +1536,7 @@ function ActionsPage() {
                 ))}
               </select>
             </div>
-            {visibleActivities.length === 0 && <p>Keine Aktivitaeten dieser Art.</p>}
+            {visibleActivities.length === 0 && <p>Keine Aktivitäten dieser Art.</p>}
             <table className="table">
               <thead>
                 <tr>
@@ -1593,7 +1592,7 @@ function ActionsPage() {
                                     setTimeout(() => setNotice(null), 2500);
                                   }
                                 } catch (e) {
-                                  setError(e?.message || String(e));
+                                  setError(userMessage(e));
                                 }
                               }}
                             >Kalender</button>
@@ -1601,7 +1600,7 @@ function ActionsPage() {
                           <button
                             className="btn btn-danger"
                             onClick={() => setConfirmItem(act)}
-                          >Loeschen</button>
+                          >Löschen</button>
                         </div>
                       </td>
                     </tr>
@@ -1620,7 +1619,7 @@ function ActionsPage() {
             onCancel={() => setEditItem(null)}
             onSaved={async () => {
               setEditItem(null);
-              setNotice('Aktivitaet aktualisiert');
+              setNotice('Aktivität aktualisiert');
               setTimeout(() => setNotice(null), 2500);
               await load(false);
               try { window.dispatchEvent(new Event('statsChanged')); } catch {}
@@ -1631,8 +1630,8 @@ function ActionsPage() {
       {confirmItem && (
         <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
           <div className="modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
-            <h2>Aktivitaet loeschen?</h2>
-            <p>Moechtest du die Aktivitaet "{activityLabel(confirmItem, typeOptions)}" wirklich loeschen? Diese Aktion kann nicht rueckgaengig gemacht werden.</p>
+            <h2>Aktivität löschen?</h2>
+            <p>Möchtest du die Aktivität „{activityLabel(confirmItem, typeOptions)}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
             <div className="modal-actions">
               <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
               <button
@@ -1642,17 +1641,17 @@ function ActionsPage() {
                     await window.api.deleteActivity(confirmItem.id);
                     setConfirmItem(null);
                     setActivities(prev => prev.filter(a => a.id !== confirmItem.id));
-                    setNotice('Aktivitaet geloescht');
+                    setNotice('Aktivität gelöscht');
                     setTimeout(() => setNotice(null), 2000);
                     await load(false);
                     try { window.dispatchEvent(new Event('statsChanged')); } catch {}
                     try { await window.api.focusWindow?.(); } catch {}
                     try { document.activeElement && document.activeElement.blur(); } catch {}
                   } catch (err) {
-                    setError(err?.message || String(err));
+                    setError(userMessage(err));
                   }
                 }}
-              >Loeschen</button>
+              >Löschen</button>
             </div>
           </div>
         </div>
@@ -1785,7 +1784,7 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
       }
       onSaved && onSaved()
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -1904,7 +1903,7 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
           <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={submitting}>Abbrechen</button>
         )}
         <button className="btn btn-primary" type="submit" disabled={submitting || !applications.length}>
-          {submitting ? 'Speichert...' : 'Aktivität speichern'}
+          {submitting ? 'Speichert…' : 'Aktivität speichern'}
         </button>
       </div>
     </form>
@@ -1973,7 +1972,7 @@ function StatusQuickSelect({ app, options, onChanged, disabled = false }) {
       onChanged && (await onChanged())
     } catch (err) {
       setPending(null)
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setSaving(false)
     }
@@ -2236,7 +2235,7 @@ function AddApplicationForm({ onCreated, tagOptions = [] }) {
       setForm({ company: '', role: '', status: 'planned', url: '', notes: '', tags: '', ...applicationExtraFormValues() })
       onCreated && onCreated()
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -2338,7 +2337,7 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
       onSaved && onSaved()
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -2469,7 +2468,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
       setData(full || null)
       setError(null)
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     } finally {
       setLoading(false)
     }
@@ -2530,7 +2529,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
       await window.api.unlinkContact(contact.id, a.id)
       saved(`Verknüpfung mit ${contact.name} gelöst`)
     } catch (err) {
-      setError(err?.message || String(err))
+      setError(userMessage(err))
     }
   }
   const vv = a?.placement_proposal
@@ -2554,7 +2553,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
           <button ref={closeRef} type="button" className="btn btn-ghost" onClick={onClose} aria-label="Detailansicht schließen">Schließen</button>
         </div>
 
-        {loading && !data && <p>Lade…</p>}
+        {loading && !data && <p>Lädt…</p>}
         {error && <p className="form-error">{error}</p>}
         {!loading && !error && !a && <p>Die Bewerbung wurde nicht gefunden.</p>}
 
@@ -2747,7 +2746,7 @@ function DocumentsSection({ application, documents, onChanged, onError }) {
     setAdText(application.job_ad_text || '')
   }, [application.id, application.job_ad_text])
 
-  const fail = (err) => onError(err?.message || String(err))
+  const fail = (err) => onError(userMessage(err))
 
   async function run(action) {
     try { await action() } catch (err) { fail(err) }

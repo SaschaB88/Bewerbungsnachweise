@@ -2,7 +2,7 @@
   "name": "bewerbungs-cockpit",
   "version": "0.3.0",
   "private": true,
-  "description": "MVP Electron-style app with dashboard and Node tests",
+  "description": "Bewerbungs-Cockpit: Bewerbungen lokal verwalten und Nachweise für das Amt erstellen",
   "main": "electron/main.js",
   "scripts": {
     "start": "node scripts/start.js",

@@ -6,7 +6,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
-const { dashboardData, renderDashboard } = require("../src/dashboard");
+const { dashboardData, renderDashboard, PRODUCT_NAME } = require("../src/dashboard");
 const { safeExternalUrl, safeContactLink } = require("../src/htmlSafety");
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
@@ -77,7 +77,7 @@ function createWindow() {
       nodeIntegration: false,
       preload: path.join(__dirname, "../preload/index.js"),
     },
-    title: "Application Tracker",
+    title: PRODUCT_NAME,
   });
 
   // If React build exists, load it; otherwise use fallback HTML
@@ -120,7 +120,7 @@ function notifyDatabaseRecovery(win) {
   }
   const options = {
     type: "warning",
-    title: "Bewerbungsdaten",
+    title: PRODUCT_NAME,
     message: "Probleme beim Laden der Bewerbungsdaten",
     detail: lines.join("\n"),
     buttons: ["OK"],
