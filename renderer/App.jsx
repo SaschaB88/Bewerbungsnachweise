@@ -157,13 +157,13 @@ export default function App() {
       <div className="layout">
         <aside className="sidebar">
           <div className="nav-title">Navigation</div>
-          <nav className="nav">
-            <button className={`nav-item ${page==='dashboard'?'active':''}`} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('dashboard'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Dashboard</button>
-            <button className={`nav-item ${page==='applications'?'active':''}`} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('applications'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Deine Bewerbungen</button>
-            <button className={`nav-item ${page==='companies'?'active':''}`} onClick={()=>setPage('companies')}>Firmen</button>
-            <button className={`nav-item ${page==='contacts'?'active':''}`} onClick={()=>setPage('contacts')}>Kontakte</button>
-            <button className={`nav-item ${page==='actions'?'active':''}`} onClick={()=>setPage('actions')}>Aktivitäten</button>
-            <button className={`nav-item ${page==='proof'?'active':''}`} onClick={()=>setPage('proof')}>Nachweis</button>
+          <nav className="nav" aria-label="Hauptnavigation">
+            <button className={`nav-item ${page==='dashboard'?'active':''}`} aria-current={page==='dashboard' ? 'page' : undefined} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('dashboard'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Dashboard</button>
+            <button className={`nav-item ${page==='applications'?'active':''}`} aria-current={page==='applications' ? 'page' : undefined} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('applications'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Deine Bewerbungen</button>
+            <button className={`nav-item ${page==='companies'?'active':''}`} aria-current={page==='companies' ? 'page' : undefined} onClick={()=>setPage('companies')}>Firmen</button>
+            <button className={`nav-item ${page==='contacts'?'active':''}`} aria-current={page==='contacts' ? 'page' : undefined} onClick={()=>setPage('contacts')}>Kontakte</button>
+            <button className={`nav-item ${page==='actions'?'active':''}`} aria-current={page==='actions' ? 'page' : undefined} onClick={()=>setPage('actions')}>Aktivitäten</button>
+            <button className={`nav-item ${page==='proof'?'active':''}`} aria-current={page==='proof' ? 'page' : undefined} onClick={()=>setPage('proof')}>Nachweis</button>
           </nav>
         </aside>
         <main className="content">
@@ -700,7 +700,9 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
                   return (
                     <tr key={a.id} {...rowProps}>
                       <td>
-                        {a.company}{a.archived && <> <span className="badge">Archiviert</span></>}
+                        {/* Per Tastatur erreichbar; der Klick auf die Zeile bleibt für die Maus. */}
+                        <button type="button" className="link link-button row-link" onClick={() => openDetail(a.id)} aria-label={`Details zu ${applicationLabel(a)} öffnen`}>{a.company}</button>
+                        {a.archived && <> <span className="badge">Archiviert</span></>}
                         {Array.isArray(a.tags) && a.tags.length > 0 && (
                           <div className="tag-list">
                             {a.tags.map(t => (
@@ -759,40 +761,38 @@ function ApplicationsPage({ onBack, searchRequest = 0 }) {
       )}
 
       {confirmItem && (
-        <div className="modal-backdrop" onClick={closeDeleteDialog}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h2>Eintrag löschen?</h2>
-            <p>Möchtest du die Bewerbung „{confirmItem.company}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
-            {deleteImpact?.loading && <p>Prüfe zugehörige Aktivitäten und Kontakte…</p>}
-            {deleteImpact && !deleteImpact.loading && deleteImpact.message && (
-              <p><strong>{deleteImpact.message}</strong></p>
-            )}
-            <div className="modal-actions">
-              <button className="btn btn-ghost" onClick={closeDeleteDialog}>Abbrechen</button>
-              <button
-                className="btn btn-danger"
-                disabled={!!deleteImpact?.loading}
-                onClick={async () => {
-                  try {
-                    await window.api.deleteApplication(confirmItem.id)
-                    closeDeleteDialog()
-                    setApps(prev => prev.filter(x => x.id !== confirmItem.id))
-                    reloadTags()
-                    showToast('Bewerbung gelöscht')
-                    // Notify dashboard to refresh KPIs
-                    try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-                    // Reset focus state after deletion
-                    try { document.activeElement && document.activeElement.blur() } catch {}
-                    try { await window.api.focusWindow?.() } catch {}
-                    setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
-                  } catch (e) {
-                    setError(userMessage(e))
-                  }
-                }}
-              >Löschen</button>
-            </div>
+        <Modal label="Bewerbung löschen?" role="alertdialog" onClose={closeDeleteDialog}>
+          <h2>Bewerbung löschen?</h2>
+          <p>Möchtest du die Bewerbung „{confirmItem.company}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
+          {deleteImpact?.loading && <p>Prüfe zugehörige Aktivitäten und Kontakte…</p>}
+          {deleteImpact && !deleteImpact.loading && deleteImpact.message && (
+            <p><strong>{deleteImpact.message}</strong></p>
+          )}
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={closeDeleteDialog}>Abbrechen</button>
+            <button
+              className="btn btn-danger"
+              disabled={!!deleteImpact?.loading}
+              onClick={async () => {
+                try {
+                  await window.api.deleteApplication(confirmItem.id)
+                  closeDeleteDialog()
+                  setApps(prev => prev.filter(x => x.id !== confirmItem.id))
+                  reloadTags()
+                  showToast('Bewerbung gelöscht')
+                  // Notify dashboard to refresh KPIs
+                  try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+                  // Reset focus state after deletion
+                  try { document.activeElement && document.activeElement.blur() } catch {}
+                  try { await window.api.focusWindow?.() } catch {}
+                  setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
+                } catch (e) {
+                  setError(userMessage(e))
+                }
+              }}
+            >Löschen</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )
@@ -979,35 +979,33 @@ function ContactsPage() {
         </Modal>
       )}
       {confirmItem && (
-        <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h2>Kontakt löschen?</h2>
-            <p>
-              Möchtest du den Kontakt „{confirmItem.name}“ wirklich löschen? Er verschwindet auch aus
-              {(confirmItem.applications || []).length === 1 ? ' der verknüpften Bewerbung' : ` ${(confirmItem.applications || []).length} verknüpften Bewerbungen`}.
-              Diese Aktion kann nicht rückgängig gemacht werden.
-            </p>
-            <div className="modal-actions">
-              <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
-              <button
-                className="btn btn-danger"
-                onClick={async () => {
-                  try {
-                    await window.api.deleteContact(confirmItem.id)
-                    setConfirmItem(null)
-                    setContacts(prev => prev.filter(x => x.id !== confirmItem.id))
-                    flash('Kontakt gelöscht')
-                    try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-                    try { await window.api.focusWindow?.() } catch {}
-                    try { document.activeElement && document.activeElement.blur() } catch {}
-                  } catch (e) {
-                    setError(userMessage(e))
-                  }
-                }}
-              >Löschen</button>
-            </div>
+        <Modal label="Kontakt löschen?" role="alertdialog" onClose={() => setConfirmItem(null)}>
+          <h2>Kontakt löschen?</h2>
+          <p>
+            Möchtest du den Kontakt „{confirmItem.name}“ wirklich löschen? Er verschwindet auch aus
+            {(confirmItem.applications || []).length === 1 ? ' der verknüpften Bewerbung' : ` ${(confirmItem.applications || []).length} verknüpften Bewerbungen`}.
+            Diese Aktion kann nicht rückgängig gemacht werden.
+          </p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
+            <button
+              className="btn btn-danger"
+              onClick={async () => {
+                try {
+                  await window.api.deleteContact(confirmItem.id)
+                  setConfirmItem(null)
+                  setContacts(prev => prev.filter(x => x.id !== confirmItem.id))
+                  flash('Kontakt gelöscht')
+                  try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+                  try { await window.api.focusWindow?.() } catch {}
+                  try { document.activeElement && document.activeElement.blur() } catch {}
+                } catch (e) {
+                  setError(userMessage(e))
+                }
+              }}
+            >Löschen</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )
@@ -1289,33 +1287,31 @@ function CompaniesPage() {
         </Modal>
       )}
       {confirmItem && (
-        <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h2>Firma löschen?</h2>
-            <p>
-              Möchtest du die Firma „{confirmItem.name}“ wirklich löschen?
-              {confirmItem.contact_count > 0
-                ? ` ${confirmItem.contact_count === 1 ? 'Der Kontakt bleibt' : `Die ${confirmItem.contact_count} Kontakte bleiben`} ohne Firma erhalten.`
-                : ''}
-            </p>
-            {deleteError && <p className="form-error">{deleteError}</p>}
-            <div className="modal-actions">
-              <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
-              <button
-                className="btn btn-danger"
-                onClick={async () => {
-                  try {
-                    await window.api.deleteCompany(confirmItem.id)
-                    setConfirmItem(null)
-                    changed('Firma gelöscht')
-                  } catch (e) {
-                    setDeleteError(userMessage(e))
-                  }
-                }}
-              >Löschen</button>
-            </div>
+        <Modal label="Firma löschen?" role="alertdialog" onClose={() => setConfirmItem(null)}>
+          <h2>Firma löschen?</h2>
+          <p>
+            Möchtest du die Firma „{confirmItem.name}“ wirklich löschen?
+            {confirmItem.contact_count > 0
+              ? ` ${confirmItem.contact_count === 1 ? 'Der Kontakt bleibt' : `Die ${confirmItem.contact_count} Kontakte bleiben`} ohne Firma erhalten.`
+              : ''}
+          </p>
+          {deleteError && <p className="form-error">{deleteError}</p>}
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
+            <button
+              className="btn btn-danger"
+              onClick={async () => {
+                try {
+                  await window.api.deleteCompany(confirmItem.id)
+                  setConfirmItem(null)
+                  changed('Firma gelöscht')
+                } catch (e) {
+                  setDeleteError(userMessage(e))
+                }
+              }}
+            >Löschen</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )
@@ -1650,7 +1646,11 @@ function ActionsPage() {
                   return (
                     <tr key={act.id} {...rowProps}>
                       <td>{activityLabel(act, typeOptions)}</td>
-                      <td>{companyLabel}</td>
+                      <td>
+                        {act.application_company ? (
+                          <button type="button" className="link link-button row-link" onClick={() => openDetail(act.application_id)} aria-label={`Details zu ${companyLabel} öffnen`}>{companyLabel}</button>
+                        ) : companyLabel}
+                      </td>
                       <td><DateText value={act.date} />{isUpcoming(act.date) && <> <span className="badge">Termin</span></>}</td>
                       <td className="prewrap">{activityDetail(act)}</td>
                       <td><DateText value={act.created_at} primary="relative" /></td>
@@ -1704,32 +1704,30 @@ function ActionsPage() {
         </Modal>
       )}
       {confirmItem && (
-        <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
-          <div className="modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
-            <h2>Aktivität löschen?</h2>
-            <p>Möchtest du die Aktivität „{activityLabel(confirmItem, typeOptions)}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
-            <div className="modal-actions">
-              <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
-              <button
-                className="btn btn-danger"
-                onClick={async () => {
-                  try {
-                    await window.api.deleteActivity(confirmItem.id);
-                    setConfirmItem(null);
-                    setActivities(prev => prev.filter(a => a.id !== confirmItem.id));
-                    showToast('Aktivität gelöscht');
-                    await load(false);
-                    try { window.dispatchEvent(new Event('statsChanged')); } catch {}
-                    try { await window.api.focusWindow?.(); } catch {}
-                    try { document.activeElement && document.activeElement.blur(); } catch {}
-                  } catch (err) {
-                    setError(userMessage(err));
-                  }
-                }}
-              >Löschen</button>
-            </div>
+        <Modal label="Aktivität löschen?" role="alertdialog" onClose={() => setConfirmItem(null)}>
+          <h2>Aktivität löschen?</h2>
+          <p>Möchtest du die Aktivität „{activityLabel(confirmItem, typeOptions)}“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
+            <button
+              className="btn btn-danger"
+              onClick={async () => {
+                try {
+                  await window.api.deleteActivity(confirmItem.id);
+                  setConfirmItem(null);
+                  setActivities(prev => prev.filter(a => a.id !== confirmItem.id));
+                  showToast('Aktivität gelöscht');
+                  await load(false);
+                  try { window.dispatchEvent(new Event('statsChanged')); } catch {}
+                  try { await window.api.focusWindow?.(); } catch {}
+                  try { document.activeElement && document.activeElement.blur(); } catch {}
+                } catch (err) {
+                  setError(userMessage(err));
+                }
+              }}
+            >Löschen</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
@@ -1790,6 +1788,8 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const typeRef = React.useRef(null)
+  const idBase = React.useId()
+  const fid = (name) => `${idBase}-activity-${name}`
 
   useEffect(() => {
     setTimeout(() => { try { typeRef.current?.focus() } catch {} }, 0)
@@ -1875,9 +1875,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
       </div>
       <div className="form-grid">
         <div className="form-row full">
-          <label htmlFor="activity-application">Bewerbung*:</label>
+          <label htmlFor={fid('application')}>Bewerbung*:</label>
           <select
-            id="activity-application"
+            id={fid('application')}
             name="applicationId"
             value={form.applicationId}
             onChange={onChange}
@@ -1891,9 +1891,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
           </select>
         </div>
         <div className="form-row">
-          <label htmlFor="activity-type">Art*:</label>
+          <label htmlFor={fid('type')}>Art*:</label>
           <select
-            id="activity-type"
+            id={fid('type')}
             ref={typeRef}
             name="type"
             value={form.type}
@@ -1905,9 +1905,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
           </select>
         </div>
         <div className="form-row">
-          <label htmlFor="activity-date">Datum:</label>
+          <label htmlFor={fid('date')}>Datum:</label>
           <input
-            id="activity-date"
+            id={fid('date')}
             type="datetime-local"
             name="date"
             value={form.date}
@@ -1916,9 +1916,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
         </div>
         {form.type === 'other' && (
           <div className="form-row full">
-            <label htmlFor="activity-type-detail">Bezeichnung:</label>
+            <label htmlFor={fid('type-detail')}>Bezeichnung:</label>
             <input
-              id="activity-type-detail"
+              id={fid('type-detail')}
               name="typeDetail"
               value={form.typeDetail}
               onChange={onChange}
@@ -1928,9 +1928,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
           </div>
         )}
         <div className="form-row">
-          <label htmlFor="activity-location">Ort/Link:</label>
+          <label htmlFor={fid('location')}>Ort/Link:</label>
           <input
-            id="activity-location"
+            id={fid('location')}
             name="location"
             value={form.location}
             onChange={onChange}
@@ -1939,9 +1939,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
           />
         </div>
         <div className="form-row">
-          <label htmlFor="activity-participants">Teilnehmer:</label>
+          <label htmlFor={fid('participants')}>Teilnehmer:</label>
           <input
-            id="activity-participants"
+            id={fid('participants')}
             name="participants"
             value={form.participants}
             onChange={onChange}
@@ -1950,9 +1950,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
           />
         </div>
         <div className="form-row full">
-          <label htmlFor="activity-outcome">Ergebnis:</label>
+          <label htmlFor={fid('outcome')}>Ergebnis:</label>
           <input
-            id="activity-outcome"
+            id={fid('outcome')}
             name="outcome"
             value={form.outcome}
             onChange={onChange}
@@ -1961,9 +1961,9 @@ function ActivityForm({ applications, item = null, onCancel, onSaved }) {
           />
         </div>
         <div className="form-row full">
-          <label htmlFor="activity-notes">Notizen:</label>
+          <label htmlFor={fid('notes')}>Notizen:</label>
           <textarea
-            id="activity-notes"
+            id={fid('notes')}
             name="notes"
             value={form.notes}
             onChange={onChange}
@@ -2334,27 +2334,27 @@ function AddApplicationForm({ onCreated, onCancel, tagOptions = [] }) {
       </div>
       <div className="form-grid">
         <div className="form-row">
-          <label>Unternehmen*:</label>
-          <input ref={companyRef} placeholder="z. B. OpenAI" name="company" value={form.company} onChange={onChange} list="company-options-new" autoComplete="off" required />
+          <label htmlFor="new-app-company">Unternehmen*:</label>
+          <input id="new-app-company" ref={companyRef} placeholder="z. B. OpenAI" name="company" value={form.company} onChange={onChange} list="company-options-new" autoComplete="off" required />
           <CompanyDatalist id="company-options-new" />
         </div>
         <div className="form-row">
-          <label>Rolle:</label>
-          <input placeholder="z. B. Software Engineer (leer bei Initiativbewerbung)" name="role" value={form.role} onChange={onChange} />
+          <label htmlFor="new-app-role">Rolle:</label>
+          <input id="new-app-role" placeholder="z. B. Software Engineer (leer bei Initiativbewerbung)" name="role" value={form.role} onChange={onChange} />
         </div>
         <div className="form-row">
-          <label>Status*:</label>
-          <select name="status" value={form.status} onChange={onChange} required>
+          <label htmlFor="new-app-status">Status*:</label>
+          <select id="new-app-status" name="status" value={form.status} onChange={onChange} required>
             {statusOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
         <div className="form-row">
-          <label>URL:</label>
-          <input type="url" placeholder="https://..." name="url" value={form.url} onChange={onChange} pattern="https?://.*" title="Gültige URL beginnend mit http:// oder https://" />
+          <label htmlFor="new-app-url">URL:</label>
+          <input id="new-app-url" type="url" placeholder="https://..." name="url" value={form.url} onChange={onChange} pattern="https?://.*" title="Gültige URL beginnend mit http:// oder https://" />
         </div>
         <div className="form-row full">
-          <label>Notizen:</label>
-          <textarea placeholder="Optionale Notizen" name="notes" value={form.notes} onChange={onChange} rows={4} />
+          <label htmlFor="new-app-notes">Notizen:</label>
+          <textarea id="new-app-notes" placeholder="Optionale Notizen" name="notes" value={form.notes} onChange={onChange} rows={4} />
         </div>
         <TagField id="new-app-tags" value={form.tags} onChange={onChange} options={tagOptions} />
         <ApplicationExtraFields form={form} onChange={onChange} options={fieldOptions} idPrefix="new-app" showArchived={false} />
@@ -2437,27 +2437,27 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
       </div>
       <div className="form-grid">
         <div className="form-row">
-          <label>Unternehmen*:</label>
-          <input ref={companyRef} name="company" value={form.company} onChange={onChange} list="company-options-edit" autoComplete="off" required />
+          <label htmlFor={`edit-app-${item.id}-company`}>Unternehmen*:</label>
+          <input id={`edit-app-${item.id}-company`} ref={companyRef} name="company" value={form.company} onChange={onChange} list="company-options-edit" autoComplete="off" required />
           <CompanyDatalist id="company-options-edit" />
         </div>
         <div className="form-row">
-          <label>Rolle:</label>
-          <input name="role" value={form.role} onChange={onChange} />
+          <label htmlFor={`edit-app-${item.id}-role`}>Rolle:</label>
+          <input id={`edit-app-${item.id}-role`} name="role" value={form.role} onChange={onChange} />
         </div>
         <div className="form-row">
-          <label>Status*:</label>
-          <select name="status" value={form.status} onChange={onChange} required>
+          <label htmlFor={`edit-app-${item.id}-status`}>Status*:</label>
+          <select id={`edit-app-${item.id}-status`} name="status" value={form.status} onChange={onChange} required>
             {statusOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
         <div className="form-row">
-          <label>URL:</label>
-          <input name="url" value={form.url} onChange={onChange} />
+          <label htmlFor={`edit-app-${item.id}-url`}>URL:</label>
+          <input id={`edit-app-${item.id}-url`} name="url" value={form.url} onChange={onChange} />
         </div>
         <div className="form-row full">
-          <label>Notizen:</label>
-          <textarea name="notes" value={form.notes} onChange={onChange} rows={4} />
+          <label htmlFor={`edit-app-${item.id}-notes`}>Notizen:</label>
+          <textarea id={`edit-app-${item.id}-notes`} name="notes" value={form.notes} onChange={onChange} rows={4} />
         </div>
         <TagField id={`edit-app-${item.id}-tags`} value={form.tags} onChange={onChange} options={tagOptions} />
         <ApplicationExtraFields form={form} onChange={onChange} options={fieldOptions} idPrefix={`edit-app-${item.id}`} />
@@ -2545,6 +2545,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
   const statusOptions = useStatusOptions()
   const fieldOptions = useApplicationFieldOptions()
   const closeRef = React.useRef(null)
+  const drawerRef = React.useRef(null)
   const formRef = React.useRef(form)
   formRef.current = form
 
@@ -2623,11 +2624,13 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
   return (
     <div className="drawer-backdrop" onClick={onClose}>
       <aside
+        ref={drawerRef}
         className="drawer"
         role="dialog"
         aria-modal="true"
         aria-labelledby="detail-title"
         onClick={e => e.stopPropagation()}
+        onKeyDown={e => trapTabKey(e, drawerRef.current)}
       >
         <div className="drawer-header">
           <div className="drawer-heading">

@@ -337,3 +337,8 @@ time { white-space: nowrap; }
 .modal:focus { outline: none; }
 .modal-wide { width: 860px; }
 .modal .panel-header { margin-bottom: 12px; }
+
+/* Barrierefreiheit (Review P4): sichtbarer Tastaturfokus */
+.btn:focus-visible, .nav-item:focus-visible, .link-button:focus-visible, .link:focus-visible, .tag:focus-visible, .th-sort:focus-visible, .toast-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row-link { color: inherit; font-weight: 600; }
+.row-link:hover { color: var(--accent); }
