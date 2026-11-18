@@ -6,9 +6,54 @@ on:
       - master
   workflow_dispatch:
 
+# Never run two releases at once, otherwise both could compute the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  version:
+    name: Determine version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute next version
+        id: next
+        # Rules:
+        #  - Release tags are plain vX.Y.Z (no suffix).
+        #  - No release tag yet            -> use package.json version (e.g. 0.1.0).
+        #  - package.json > latest tag     -> use package.json version
+        #                                     (manual minor/major bump, e.g. 0.2.0).
+        #  - otherwise                     -> latest tag with patch + 1.
+        run: |
+          set -euo pipefail
+          base=$(jq -r '.version' package.json)
+          if ! [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "package.json version '$base' is not X.Y.Z" >&2
+            exit 1
+          fi
+          latest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -n1 || true)
+          if [ -z "$latest" ]; then
+            next="$base"
+          elif [ "$base" != "$latest" ] && [ "$(printf '%s\n%s\n' "$base" "$latest" | sort -V | tail -n1)" = "$base" ]; then
+            next="$base"
+          else
+            IFS=. read -r major minor patch <<< "$latest"
+            next="${major}.${minor}.$((patch + 1))"
+          fi
+          echo "Latest release tag: ${latest:-<none>}, package.json: $base -> next: $next"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.platform }})
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -33,11 +78,14 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Stamp version into package.json
+        run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
 
       - name: Build renderer
         run: npm run build:renderer
@@ -57,7 +105,7 @@ jobs:
   release:
     name: Create Release
     runs-on: ubuntu-latest
-    needs: build
+    needs: [version, build]
     permissions:
       contents: write
 
@@ -69,13 +117,9 @@ jobs:
         id: metadata
         run: |
           set -euo pipefail
-          version=$(jq -r '.version' package.json)
-          if [ -z "$version" ] || [ "$version" = "null" ]; then
-            echo "Unable to determine project version" >&2
-            exit 1
-          fi
+          version="${{ needs.version.outputs.version }}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v${version}-build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
           echo "name=Bewerbungs Cockpit v${version}" >> "$GITHUB_OUTPUT"
 
       - name: Download build artifacts
@@ -115,6 +159,7 @@ jobs:
         with:
           tag_name: ${{ steps.metadata.outputs.tag }}
           name: ${{ steps.metadata.outputs.name }}
+          target_commitish: ${{ github.sha }}
           body: |
             Automated build for version ${{ steps.metadata.outputs.version }} from commit ${{ github.sha }}.
           files: ${{ steps.prepare.outputs.files }}
