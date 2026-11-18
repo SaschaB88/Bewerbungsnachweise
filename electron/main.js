@@ -86,7 +86,9 @@ function createWindow() {
     require("node:fs").accessSync(distIndex);
     win.loadFile(distIndex);
   } catch {
-    const html = renderDashboard(dashboardData());
+    let stats = null;
+    try { stats = dbHandle ? getStats(dbHandle) : null; } catch {}
+    const html = renderDashboard(dashboardData(stats));
     const dataUrl = "data:text/html;charset=UTF-8," + encodeURIComponent(html);
     win.loadURL(dataUrl);
   }

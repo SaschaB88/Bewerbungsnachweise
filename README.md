@@ -45,7 +45,7 @@ Hinweis: Um den Konsolen‑Fallback explizit zu erzwingen, kannst du folgendes a
 - `preload/index.js` – sichere Bridge (keine Node‑APIs im Renderer)
 - `renderer/` – React‑UI (Vite)
 - `src/boot.js` – Startlogik; startet Electron oder fällt auf HTML‑Ausgabe zurück
-- `src/dashboard.js` – kleines Dashboard als reine HTML‑Ausgabe (Fallback)
+- `src/dashboard.js` – Ersatzseite mit echten Zählungen, falls die Oberfläche (dist) nicht gebaut ist
 - `src/db.js` – leichtgewichtiger JSON‑Store inkl. Seeds
 - `scripts/` – Start, Migration/Seed
 
