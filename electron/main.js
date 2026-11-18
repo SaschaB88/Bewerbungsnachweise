@@ -10,6 +10,14 @@ const { openDatabase, getStats, seedSampleData, createApplication, listApplicati
 
 let dbHandle = null;
 
+// Dev-Läufe (electron .) bekommen einen eigenen userData-Ordner, damit der
+// Beispieleintrag nicht in der Datenbank der installierten App landet.
+// Hintergrund: Dev und gepackte App nutzen sonst denselben Ordner (%APPDATA%\bewerbungs-cockpit).
+const isDev = !app.isPackaged;
+if (isDev) {
+  app.setPath("userData", `${app.getPath("userData")}-dev`);
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -44,7 +52,8 @@ app.whenReady().then(() => {
   try {
     const userDbPath = path.join(app.getPath("userData"), "apptracker.json");
     dbHandle = openDatabase({ path: userDbPath });
-    seedSampleData(dbHandle);
+    // Beispieldaten nur in der Entwicklung; die ausgelieferte App startet leer.
+    if (isDev) seedSampleData(dbHandle);
   } catch (err) {
     // Log; app still works without DB for this MVP
     console.error("DB init error:", err.message || err);
