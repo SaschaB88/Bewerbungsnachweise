@@ -315,3 +315,20 @@ button, input, select, textarea, a { pointer-events: auto; }
 /* Relative Datumsangabe neben dem Datum (Review P4) */
 .date-relative { color: var(--muted); font-size: 12px; white-space: nowrap; }
 time { white-space: nowrap; }
+
+/* Toasts statt Textzeile für Rückmeldungen (Review P4) */
+.toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 40px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); border-left: 4px solid var(--success); background: #1b2030; color: var(--text); box-shadow: 0 10px 28px rgba(0,0,0,0.35); animation: toast-in 160ms ease-out; }
+.toast-info { border-left-color: var(--accent); }
+.toast-error { border-left-color: var(--danger); }
+.toast-message { flex: 1; overflow-wrap: anywhere; }
+.toast-close { background: none; border: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.toast-close:hover, .toast-close:focus-visible { color: var(--text); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+/* Leere Zustände mit Call-to-Action (Review P4) */
+.empty-state { text-align: center; padding: 28px 16px; border: 1px dashed var(--border); border-radius: 14px; background: var(--surface); }
+.empty-state-title { font-size: 18px; margin: 0 0 6px; }
+.empty-state-text { max-width: 520px; margin: 0 auto; }
+.empty-state-actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }

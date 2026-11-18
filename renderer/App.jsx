@@ -8,11 +8,54 @@ import { activityDetail, buildTimeline, formatTimelineDate, safeHttpUrl, safeMai
 import { validateApplicationForm } from '../src/applicationForm.mjs'
 import { userMessage } from '../src/userMessage.mjs'
 import { formatDay, formatDateTime, formatRelative, machineDate } from '../src/dateFormat.mjs'
+import { createToast, toastReducer } from '../src/toasts.mjs'
+
+// Rückmeldungen als Toasts (Review P4): showToast(text, 'success' | 'info' | 'error')
+const ToastContext = React.createContext(() => {})
+function useToast() {
+  return React.useContext(ToastContext)
+}
+
+// Seitenwechsel aus Unterseiten heraus, z. B. aus einem leeren Zustand.
+const NavigationContext = React.createContext(() => {})
+function useNavigate() {
+  return React.useContext(NavigationContext)
+}
+
+function ToastRegion({ toasts, onDismiss }) {
+  return (
+    <div className="toast-region" role="status" aria-live="polite">
+      {toasts.map(t => (
+        <div key={t.id} className={`toast toast-${t.kind}`} role={t.kind === 'error' ? 'alert' : undefined}>
+          <span className="toast-message">{t.message}</span>
+          <button type="button" className="toast-close" onClick={() => onDismiss(t.id)} aria-label="Meldung schließen">×</button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// Leerer Zustand mit Call-to-Action (Review P4).
+function EmptyState({ title, text, children }) {
+  return (
+    <div className="empty-state">
+      <h2 className="empty-state-title">{title}</h2>
+      {text && <p className="empty-state-text">{text}</p>}
+      {children && <div className="empty-state-actions">{children}</div>}
+    </div>
+  )
+}
 
 export default function App() {
   const [showForm, setShowForm] = useState(false)
-  const [notice, setNotice] = useState(null)
-  const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'companies' | 'contacts' | 'actions' | 'proof'
+  const [toasts, dispatchToast] = React.useReducer(toastReducer, [])
+  const showToast = React.useCallback((message, kind = 'success') => {
+    const toast = createToast(message, kind)
+    dispatchToast({ type: 'add', toast })
+    setTimeout(() => dispatchToast({ type: 'remove', id: toast.id }), toast.duration)
+  }, [])
+  const dismissToast = React.useCallback((id) => dispatchToast({ type: 'remove', id }), [])
+  const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'companies' | 'contacts' | 'actions' (Aktivitäten) | 'proof'
   // Bewerbung, deren Detailseite gerade offen ist (Review Punkt 12).
   const [detailId, setDetailId] = useState(null)
   const closeDetail = React.useCallback(() => setDetailId(null), [])
@@ -24,6 +67,8 @@ export default function App() {
   }), [])
 
   return (
+    <ToastContext.Provider value={showToast}>
+    <NavigationContext.Provider value={setPage}>
     <DetailContext.Provider value={detailContext}>
     <div className="container">
       <div className="layout">
@@ -43,11 +88,9 @@ export default function App() {
             <DashboardView
               showForm={showForm}
               setShowForm={setShowForm}
-              notice={notice}
               onCreated={async () => {
                 setShowForm(false)
-                setNotice('Bewerbung erfolgreich erstellt')
-                setTimeout(() => setNotice(null), 2500)
+                showToast('Bewerbung erstellt')
                 // Dashboard-Kennzahlen und andere Ansichten neu laden
                 window.dispatchEvent(new Event('statsChanged'))
               }}
@@ -73,8 +116,11 @@ export default function App() {
       {detailId !== null && (
         <ApplicationDetailPanel key={detailId} applicationId={detailId} onClose={closeDetail} />
       )}
+      <ToastRegion toasts={toasts} onDismiss={dismissToast} />
     </div>
     </DetailContext.Provider>
+    </NavigationContext.Provider>
+    </ToastContext.Provider>
   )
 }
 
@@ -138,13 +184,14 @@ function BarList({ items, base, ariaLabel }) {
   )
 }
 
-function OverviewPanel({ stats }) {
+function OverviewPanel({ stats, onNew }) {
   if (!stats) return null
   if (stats.total === 0) {
     return (
       <section className="panel overview-panel" style={{ marginTop: 16 }}>
-        <h2 className="panel-title">Übersicht</h2>
-        <p className="panel-subtitle">Noch keine Bewerbungen erfasst. Trage die erste über „Bewerbung eintragen“ ein.</p>
+        <EmptyState title="Noch keine Bewerbungen" text="Trage deine erste Bewerbung ein. Danach siehst du hier Status, Quoten und den Verlauf.">
+          <button type="button" className="btn btn-primary" onClick={onNew}>Erste Bewerbung eintragen</button>
+        </EmptyState>
       </section>
     )
   }
@@ -278,8 +325,8 @@ const NEXT_UP_GROUPS = [
 // Zusammenstellung und Texte kommen aus src/reminders.js im Main-Prozess.
 function NextUpPanel() {
   const openDetail = useOpenDetail()
+  const showToast = useToast()
   const [data, setData] = useState(null)
-  const [message, setMessage] = useState(null)
 
   async function load() {
     try {
@@ -296,12 +343,11 @@ function NextUpPanel() {
   }, [])
 
   async function exportIcs(item) {
-    setMessage(null)
     try {
       const res = await window.api.exportActivityIcs(item.activity_id)
-      if (res?.ok) setMessage(`Kalenderdatei gespeichert: ${res.path}`)
+      if (res?.ok) showToast(`Kalenderdatei gespeichert: ${res.path}`)
     } catch (err) {
-      setMessage(userMessage(err))
+      showToast(userMessage(err), 'error')
     }
   }
 
@@ -335,12 +381,11 @@ function NextUpPanel() {
           </div>
         ))
       )}
-      {message && <p className="goal-hint">{message}</p>}
     </section>
   )
 }
 
-function DashboardView({ showForm, setShowForm, notice, onCreated }) {
+function DashboardView({ showForm, setShowForm, onCreated }) {
   const stats = useDashboardStats()
   return (
     <>
@@ -350,12 +395,11 @@ function DashboardView({ showForm, setShowForm, notice, onCreated }) {
         <div className="actions">
           <button className="btn btn-primary" onClick={() => setShowForm(v => !v)}>{showForm ? 'Schließen' : 'Bewerbung eintragen'}</button>
         </div>
-        {notice && <p className="notice">{notice}</p>}
       </header>
       <KpiCards stats={stats} />
       <MonthlyGoalPanel />
       <NextUpPanel />
-      <OverviewPanel stats={stats} />
+      <OverviewPanel stats={stats} onNew={() => setShowForm(true)} />
       {showForm && (
         <section style={{ marginTop: 20 }}>
           <div className="panel">
@@ -369,6 +413,7 @@ function DashboardView({ showForm, setShowForm, notice, onCreated }) {
 
 function ApplicationsPage({ onBack }) {
   const openDetail = useOpenDetail()
+  const showToast = useToast()
   const [apps, setApps] = useState([])
   const statusOptions = useStatusOptions()
   const [tags, setTags] = useState([])
@@ -410,7 +455,6 @@ function ApplicationsPage({ onBack }) {
   }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [notice, setNotice] = useState(null)
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
@@ -485,13 +529,11 @@ function ApplicationsPage({ onBack }) {
           <button className="btn btn-ghost" onClick={onBack}>Zurück zum Dashboard</button>
         </div>
       </header>
-      {notice && <p className="notice">{notice}</p>}
       {showForm && (
         <div className="panel" style={{ marginBottom: 16 }}>
           <AddApplicationForm tagOptions={tags} onCreated={async () => {
             setShowForm(false)
-            setNotice('Bewerbung erfolgreich erstellt')
-            setTimeout(() => setNotice(null), 2500)
+            showToast('Bewerbung erstellt')
             await reloadApps()
           }} />
         </div>
@@ -500,7 +542,9 @@ function ApplicationsPage({ onBack }) {
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         apps.length === 0 ? (
-          <p>Keine Bewerbungen vorhanden.</p>
+          <EmptyState title="Noch keine Bewerbungen" text="Hier erscheinen alle Bewerbungen mit Status, Fristen und Nachweis-Angaben.">
+            {!showForm && <button type="button" className="btn btn-primary" onClick={() => setShowForm(true)}>Erste Bewerbung eintragen</button>}
+          </EmptyState>
         ) : (
           <div className="panel">
             <div className="filter-bar" role="search">
@@ -565,7 +609,9 @@ function ApplicationsPage({ onBack }) {
               )}
             </div>
             {visibleApps.length === 0 ? (
-              <p className="filter-empty">Keine Bewerbung passt zu Suche und Filtern.</p>
+              <EmptyState title="Keine Treffer" text="Keine Bewerbung passt zu Suche und Filtern.">
+                <button type="button" className="btn" onClick={() => setFilters({ ...DEFAULT_FILTERS })}>Filter zurücksetzen</button>
+              </EmptyState>
             ) : (
             <table className="table">
               <thead>
@@ -644,8 +690,7 @@ function ApplicationsPage({ onBack }) {
             onCancel={() => setEditItem(null)}
             onSaved={async () => {
               setEditItem(null)
-              setNotice('Bewerbung aktualisiert')
-              setTimeout(() => setNotice(null), 2500)
+              showToast('Bewerbung aktualisiert')
               await reloadApps()
             }}
           />
@@ -672,8 +717,7 @@ function ApplicationsPage({ onBack }) {
                     closeDeleteDialog()
                     setApps(prev => prev.filter(x => x.id !== confirmItem.id))
                     reloadTags()
-                    setNotice('Bewerbung gelöscht')
-                    setTimeout(() => setNotice(null), 2000)
+                    showToast('Bewerbung gelöscht')
                     // Notify dashboard to refresh KPIs
                     try { window.dispatchEvent(new Event('statsChanged')) } catch {}
                     // Reset focus state after deletion
@@ -740,11 +784,11 @@ function ContactsPage() {
   const [applications, setApplications] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [notice, setNotice] = useState(null)
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
   const openDetail = useOpenDetail()
+  const flash = useToast()
 
   const mountedRef = React.useRef(true)
 
@@ -776,11 +820,6 @@ function ContactsPage() {
     }
   }, [load])
 
-  const flash = (message) => {
-    setNotice(message)
-    setTimeout(() => setNotice(null), 2500)
-  }
-
   return (
     <div>
       <header>
@@ -798,7 +837,6 @@ function ContactsPage() {
           >{showForm ? 'Schließen' : 'Kontakt hinzufügen'}</button>
         </div>
       </header>
-      {notice && <p className="notice">{notice}</p>}
       {showForm && (
         <div className="panel" style={{ marginBottom: 16 }}>
           <ContactForm
@@ -816,7 +854,9 @@ function ContactsPage() {
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         contacts.length === 0 ? (
-          <p>Keine Kontakte gespeichert.</p>
+          <EmptyState title="Noch keine Kontakte" text="Speichere Ansprechpersonen wie Recruiter oder Teamleitungen und verknüpfe sie mit deinen Bewerbungen.">
+            {!showForm && <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true) }}>Ersten Kontakt hinzufügen</button>}
+          </EmptyState>
         ) : (
           <div className="panel">
             <table className="table">
@@ -1086,11 +1126,11 @@ function CompaniesPage() {
   const [companies, setCompanies] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [notice, setNotice] = useState(null)
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
   const [deleteError, setDeleteError] = useState(null)
+  const flash = useToast()
 
   const load = React.useCallback(async () => {
     try {
@@ -1110,10 +1150,6 @@ function CompaniesPage() {
     return () => window.removeEventListener('statsChanged', load)
   }, [load])
 
-  const flash = (message) => {
-    setNotice(message)
-    setTimeout(() => setNotice(null), 2500)
-  }
   const changed = (message) => {
     flash(message)
     try { window.dispatchEvent(new Event('statsChanged')) } catch {}
@@ -1131,7 +1167,6 @@ function CompaniesPage() {
           >{showForm ? 'Schließen' : 'Firma hinzufügen'}</button>
         </div>
       </header>
-      {notice && <p className="notice">{notice}</p>}
       {showForm && (
         <div className="panel" style={{ marginBottom: 16 }}>
           <CompanyForm
@@ -1144,7 +1179,9 @@ function CompaniesPage() {
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         companies.length === 0 ? (
-          <p>Noch keine Firmen. Lege eine Bewerbung oder eine Firma an.</p>
+          <EmptyState title="Noch keine Firmen" text="Firmen entstehen automatisch, wenn du eine Bewerbung einträgst. Du kannst sie auch direkt anlegen, z. B. mit Anschrift für den Nachweis.">
+            {!showForm && <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true) }}>Firma hinzufügen</button>}
+          </EmptyState>
         ) : (
           <div className="panel">
             <table className="table">
@@ -1432,8 +1469,9 @@ function ActionsPage() {
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
   const [showForm, setShowForm] = useState(false);
+  const showToast = useToast();
+  const navigate = useNavigate();
   const [editItem, setEditItem] = useState(null);
   const [confirmItem, setConfirmItem] = useState(null);
   const [typeFilter, setTypeFilter] = useState('');
@@ -1496,19 +1534,14 @@ function ActionsPage() {
             }}
           >{showForm ? 'Schließen' : 'Aktivität erfassen'}</button>
         </div>
-        {!hasApplications && (
-          <p className="notice" style={{ marginTop: 12 }}>Lege zuerst eine Bewerbung an, um Aktivitäten zu erfassen.</p>
-        )}
       </header>
-      {notice && <p className="notice">{notice}</p>}
       {showForm && (
         <div className="panel" style={{ marginBottom: 16 }}>
           <ActivityForm
             applications={applications}
             onSaved={async () => {
               setShowForm(false);
-              setNotice('Aktivität gespeichert');
-              setTimeout(() => setNotice(null), 2500);
+              showToast('Aktivität gespeichert');
               await load(false);
               try { window.dispatchEvent(new Event('statsChanged')); } catch {}
             }}
@@ -1519,7 +1552,15 @@ function ActionsPage() {
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         activities.length === 0 ? (
-          <p>Keine Aktivitäten gespeichert.</p>
+          hasApplications ? (
+            <EmptyState title="Noch keine Aktivitäten" text="Halte Telefonate, Vorstellungsgespräche und Nachfassen fest. Termine in der Zukunft erscheinen auf dem Dashboard unter „Als Nächstes“.">
+              {!showForm && <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true); }}>Erste Aktivität erfassen</button>}
+            </EmptyState>
+          ) : (
+            <EmptyState title="Noch keine Bewerbungen" text="Aktivitäten gehören immer zu einer Bewerbung. Lege zuerst eine Bewerbung an.">
+              <button type="button" className="btn btn-primary" onClick={() => navigate('applications')}>Zu den Bewerbungen</button>
+            </EmptyState>
+          )
         ) : (
           <div className="panel">
             <div className="actions" style={{ marginBottom: 12 }}>
@@ -1584,10 +1625,7 @@ function ActionsPage() {
                               onClick={async () => {
                                 try {
                                   const res = await window.api.exportActivityIcs(act.id);
-                                  if (res?.ok) {
-                                    setNotice('Kalenderdatei gespeichert');
-                                    setTimeout(() => setNotice(null), 2500);
-                                  }
+                                  if (res?.ok) showToast('Kalenderdatei gespeichert');
                                 } catch (e) {
                                   setError(userMessage(e));
                                 }
@@ -1616,8 +1654,7 @@ function ActionsPage() {
             onCancel={() => setEditItem(null)}
             onSaved={async () => {
               setEditItem(null);
-              setNotice('Aktivität aktualisiert');
-              setTimeout(() => setNotice(null), 2500);
+              showToast('Aktivität aktualisiert');
               await load(false);
               try { window.dispatchEvent(new Event('statsChanged')); } catch {}
             }}
@@ -1638,8 +1675,7 @@ function ActionsPage() {
                     await window.api.deleteActivity(confirmItem.id);
                     setConfirmItem(null);
                     setActivities(prev => prev.filter(a => a.id !== confirmItem.id));
-                    setNotice('Aktivität gelöscht');
-                    setTimeout(() => setNotice(null), 2000);
+                    showToast('Aktivität gelöscht');
                     await load(false);
                     try { window.dispatchEvent(new Event('statsChanged')); } catch {}
                     try { await window.api.focusWindow?.(); } catch {}
@@ -2461,8 +2497,8 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [form, setForm] = useState(null) // null | 'activity' | 'contact'
-  const [notice, setNotice] = useState(null)
+  const [form, setForm] = useState(null) // null | 'activity' | 'contact' | 'link'
+  const showToast = useToast()
   const statusOptions = useStatusOptions()
   const fieldOptions = useApplicationFieldOptions()
   const closeRef = React.useRef(null)
@@ -2484,7 +2520,6 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
   useEffect(() => {
     setLoading(true)
     setForm(null)
-    setNotice(null)
     load()
     const onChanged = () => { load() }
     window.addEventListener('statsChanged', onChanged)
@@ -2521,8 +2556,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
 
   const saved = (message) => {
     setForm(null)
-    setNotice(message)
-    setTimeout(() => setNotice(null), 2500)
+    showToast(message)
     // lädt Panel, Listen und Dashboard neu
     try { window.dispatchEvent(new Event('statsChanged')) } catch {}
   }
@@ -2586,7 +2620,6 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
                 Vorhandenen Kontakt verknüpfen
               </button>
             </div>
-            {notice && <p className="notice">{notice}</p>}
             {/* Die Formulare bekommen nur diese Bewerbung zur Auswahl, sie ist damit vorausgewählt. */}
             {form === 'activity' && (
               <div className="panel detail-form">
