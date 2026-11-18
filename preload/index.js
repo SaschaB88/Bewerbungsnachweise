@@ -113,6 +113,29 @@ contextBridge.exposeInMainWorld("api", {
   getApplicationFull: async (id) => {
     return await ipcRenderer.invoke("get-application-full", id);
   },
+  // Dokumente pro Bewerbung (Review Punkt 14): nur IDs, keine Pfade.
+  getDocumentKinds: async () => {
+    try {
+      return await ipcRenderer.invoke("get-document-kinds");
+    } catch {
+      return null;
+    }
+  },
+  attachDocuments: async (applicationId, kind) => {
+    return await ipcRenderer.invoke("attach-documents", { applicationId, kind });
+  },
+  openDocument: async (id) => {
+    return await ipcRenderer.invoke("open-document", id);
+  },
+  showDocumentInFolder: async (id) => {
+    return await ipcRenderer.invoke("show-document-in-folder", id);
+  },
+  updateDocument: async (payload) => {
+    return await ipcRenderer.invoke("update-document", payload);
+  },
+  deleteDocument: async (id) => {
+    return await ipcRenderer.invoke("delete-document", id);
+  },
   getSettings: async () => {
     return await ipcRenderer.invoke("get-settings");
   },

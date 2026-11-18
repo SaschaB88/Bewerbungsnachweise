@@ -12,10 +12,14 @@ function countLabel(n, singular, plural) {
 function describeApplicationDeleteImpact(impact) {
   const contacts = Math.max(0, Number(impact?.contacts) || 0);
   const activities = Math.max(0, Number(impact?.activities) || 0);
-  if (contacts === 0 && activities === 0) return null;
+  const documents = Math.max(0, Number(impact?.documents) || 0);
+  if (contacts === 0 && activities === 0 && documents === 0) return null;
   const parts = [];
-  if (activities > 0) {
-    parts.push(`Dabei werden auch ${countLabel(activities, "Aktivität", "Aktivitäten")} dieser Bewerbung endgültig gelöscht.`);
+  const removed = [];
+  if (activities > 0) removed.push(countLabel(activities, "Aktivität", "Aktivitäten"));
+  if (documents > 0) removed.push(`${countLabel(documents, "Dokument", "Dokumente")} samt Datei${documents === 1 ? "" : "en"}`);
+  if (removed.length) {
+    parts.push(`Dabei werden auch ${removed.join(" und ")} dieser Bewerbung endgültig gelöscht.`);
   }
   if (contacts > 0) {
     parts.push(contacts === 1

@@ -33,6 +33,8 @@ Hinweis: Um den Konsolen‑Fallback explizit zu erzwingen, kannst du folgendes a
 - Unter Electron: Speicherung im `userData`‑Verzeichnis der App (z. B. `%APPDATA%/...`).
 - Schreiben ist atomar (Temp-Datei + Umbenennen), ein Absturz hinterlässt keine halbe Datei.
 - Backups: Vor dem ersten Speichern jeder Sitzung wird der letzte gültige Stand als `apptracker.json.bak1` gesichert; ältere rücken bis `.bak5` nach.
+- Dokumente pro Bewerbung (Anschreiben, Lebenslauf, Stellenanzeige …) werden als Kopie unter `userData/documents/<Bewerbungs-ID>/<Dokument-ID>-<Dateiname>` abgelegt, die Metadaten stehen in `apptracker.json`. Erlaubt sind nur Betrachter-Formate (PDF, Word, OpenDocument, Text, Bilder, gespeicherte Webseiten; keine ausführbaren Dateien oder Makro-Dokumente), höchstens 25 MB je Datei. Geöffnet wird nur über `shell.openPath` auf geprüfte Pfade innerhalb dieses Ordners.
+- Die `.bak`-Backups enthalten nur `apptracker.json`, nicht die Dateien im Ordner `documents`. Für eine vollständige Sicherung den ganzen `userData`-Ordner kopieren. Fehlt nach dem Wiederherstellen eine Datei, zeigt die Detailansicht „Datei fehlt“.
 - Ist `apptracker.json` beim Start unlesbar, wird sie als `apptracker.json.corrupt-<Zeitstempel>` gesichert, die Daten werden aus dem jüngsten gültigen Backup geladen und die App zeigt einen Hinweis.
 - Initialisieren/Seed:
   - `npm run db:migrate` – legt die JSON‑Datei (falls nötig) an.

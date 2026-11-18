@@ -34,7 +34,20 @@ const {
 //      verweisen per company_id auf ihre Firma, Kontakte optional ebenfalls.
 //      Kontakte und Bewerbungen sind n:m verknüpft (contactApplications)
 //      statt über contacts[].application_id.
-const SCHEMA_VERSION = 7;
+//   8: Dokumente pro Bewerbung (documents, Dateien unter userData/documents)
+//      und Feld job_ad_text (kopierter Anzeigentext) je Bewerbung
+const SCHEMA_VERSION = 8;
+
+// Arten von Dokumenten an einer Bewerbung (Review Punkt 14).
+const DOCUMENT_KINDS = Object.freeze([
+  { value: "cover_letter", label: "Anschreiben" },
+  { value: "cv", label: "Lebenslauf" },
+  { value: "job_ad", label: "Stellenanzeige" },
+  { value: "certificate", label: "Zeugnis / Nachweis" },
+  { value: "other", label: "Sonstiges" },
+]);
+const DOCUMENT_KIND_VALUES = Object.freeze(DOCUMENT_KINDS.map(o => o.value));
+const MAX_DOCUMENT_NAME_LENGTH = 255;
 
 // Textfelder einer Firma neben dem Namen.
 const COMPANY_TEXT_FIELDS = Object.freeze(["street", "zip", "city", "website", "notes"]);
@@ -111,6 +124,7 @@ const DEFAULT_STATE = Object.freeze({
     nextActivityId: 1,
     nextTagId: 1,
     nextCompanyId: 1,
+    nextDocumentId: 1,
   },
   settings: {},
   companies: [],
@@ -120,6 +134,7 @@ const DEFAULT_STATE = Object.freeze({
   activities: [],
   tags: [],
   applicationTags: [],
+  documents: [],
 });
 
 function deepCloneState() {
@@ -133,6 +148,7 @@ function deepCloneState() {
     activities: [],
     tags: [],
     applicationTags: [],
+    documents: [],
   };
 }
 
@@ -173,6 +189,7 @@ function buildState(parsed) {
       nextActivityId: Number(parsed.meta.nextActivityId) > 0 ? Number(parsed.meta.nextActivityId) : 1,
       nextTagId: Number(parsed.meta.nextTagId) > 0 ? Number(parsed.meta.nextTagId) : 1,
       nextCompanyId: Number(parsed.meta.nextCompanyId) > 0 ? Number(parsed.meta.nextCompanyId) : 1,
+      nextDocumentId: Number(parsed.meta.nextDocumentId) > 0 ? Number(parsed.meta.nextDocumentId) : 1,
     };
   }
   state.settings = normalizeSettings(parsed.settings);
@@ -185,6 +202,7 @@ function buildState(parsed) {
   if (Array.isArray(parsed.contactApplications)) {
     state.contactApplications = parsed.contactApplications.map(normalizeContactApplicationRow).filter(Boolean);
   }
+  if (Array.isArray(parsed.documents)) state.documents = parsed.documents.map(normalizeDocumentRow).filter(Boolean);
   ensureSequencesCoverExistingRows(state);
   migrateState(state, fileVersion, parsed);
   ensureCompanyIntegrity(state);
@@ -223,6 +241,8 @@ function migrateState(state, fromVersion, parsed = {}) {
   // 6: deadline und follow_up_at sind für Altdaten leer
   // (normalizeApplicationFields), weitere Schritte sind nicht nötig.
   if (fromVersion < 7) migrateToCompanies(state, parsed);
+  // 8: documents ist für Altdaten leer, job_ad_text ebenfalls
+  // (normalizeApplicationFields), weitere Schritte sind nicht nötig.
 }
 
 // Schritt 7: Firmen aus den Firmennamen der Bewerbungen bilden und die
@@ -500,6 +520,23 @@ function normalizeContactApplicationRow(row) {
   return { contact_id: contactId, application_id: appId };
 }
 
+function normalizeDocumentRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const id = Number(row.id);
+  const appId = Number(row.application_id);
+  if (!(id > 0) || !(appId > 0)) return null;
+  if (typeof row.stored_name !== "string" || !row.stored_name) return null;
+  return {
+    id,
+    application_id: appId,
+    kind: DOCUMENT_KIND_VALUES.includes(row.kind) ? row.kind : "other",
+    original_name: typeof row.original_name === "string" && row.original_name ? row.original_name : row.stored_name,
+    stored_name: row.stored_name,
+    size: Number(row.size) >= 0 ? Number(row.size) : 0,
+    created_at: normalizeDate(row.created_at),
+  };
+}
+
 function normalizeDate(value, allowNull = false) {
   if (!value && allowNull) return null;
   if (value instanceof Date) return value.toISOString();
@@ -511,7 +548,11 @@ function normalizeDate(value, allowNull = false) {
 }
 
 function ensureSequencesCoverExistingRows(state) {
-  const { applications, contacts, activities, tags, companies } = state;
+  const { applications, contacts, activities, tags, companies, documents } = state;
+  if (documents.length) {
+    const maxId = Math.max(...documents.map(row => row.id || 0), 0);
+    if (maxId >= state.meta.nextDocumentId) state.meta.nextDocumentId = maxId + 1;
+  }
   if (companies.length) {
     const maxId = Math.max(...companies.map(row => row.id || 0), 0);
     if (maxId >= state.meta.nextCompanyId) state.meta.nextCompanyId = maxId + 1;
@@ -777,9 +818,13 @@ function deleteApplication(db, id) {
   db.state.contactApplications = db.state.contactApplications.filter(row => row.application_id !== appId);
   db.state.activities = db.state.activities.filter(row => row.application_id !== appId);
   db.state.applicationTags = db.state.applicationTags.filter(row => row.application_id !== appId);
+  // Dokument-Einträge verschwinden mit; die Dateien entfernt der Aufrufer
+  // (electron/main.js) nach dem Speichern aus userData/documents/<id>.
+  const documents = db.state.documents.filter(row => row.application_id === appId).length;
+  db.state.documents = db.state.documents.filter(row => row.application_id !== appId);
   removeUnusedTags(db.state);
   persist(db);
-  return { changes: 1 };
+  return { changes: 1, documents };
 }
 
 // Was deleteApplication mit der Bewerbung entfernt: activities werden
@@ -793,6 +838,7 @@ function getApplicationDeleteImpact(db, id) {
   return {
     contacts: db.state.contactApplications.filter(row => row.application_id === appId).length,
     activities: db.state.activities.filter(row => row.application_id === appId).length,
+    documents: db.state.documents.filter(row => row.application_id === appId).length,
   };
 }
 
@@ -1499,7 +1545,131 @@ function getApplicationFull(db, id) {
     other_applications: otherApplications,
     activities,
     tags,
+    documents: documentsForApplication(db.state, appId),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Dokumente (Review Punkt 14)
+//
+// Die Datenbank kennt nur Metadaten. Kopieren, Öffnen und Löschen der Dateien
+// übernimmt src/documentStore.js im Main-Prozess.
+
+// Ansicht für den Renderer: ohne gespeicherten Dateinamen.
+function documentView(row) {
+  return {
+    id: row.id,
+    application_id: row.application_id,
+    kind: row.kind,
+    original_name: row.original_name,
+    size: row.size,
+    created_at: row.created_at,
+  };
+}
+
+function documentsForApplication(state, appId) {
+  return state.documents
+    .filter(row => row.application_id === appId)
+    .sort((a, b) => {
+      const ka = DOCUMENT_KIND_VALUES.indexOf(a.kind);
+      const kb = DOCUMENT_KIND_VALUES.indexOf(b.kind);
+      if (ka !== kb) return ka - kb;
+      if (a.created_at === b.created_at) return b.id - a.id;
+      return a.created_at < b.created_at ? 1 : -1;
+    })
+    .map(documentView);
+}
+
+function parseDocumentKind(value) {
+  if (value === undefined || value === null || value === "") return "other";
+  if (typeof value !== "string" || !DOCUMENT_KIND_VALUES.includes(value)) {
+    throw new Error(`Invalid document kind. Allowed: ${DOCUMENT_KIND_VALUES.join(", ")}`);
+  }
+  return value;
+}
+
+function listDocuments(db, applicationId) {
+  ensureJsonDb(db);
+  const appId = toPositiveNumber(applicationId);
+  if (!appId) throw new Error("Invalid id");
+  return documentsForApplication(db.state, appId);
+}
+
+// Vollständiger Eintrag (mit stored_name) für den Main-Prozess.
+function getDocument(db, id) {
+  ensureJsonDb(db);
+  const docId = toPositiveNumber(id);
+  if (!docId) throw new Error("Invalid id");
+  const row = db.state.documents.find(doc => doc.id === docId);
+  return row ? { ...row } : null;
+}
+
+// Legt ein Dokument an. storeFile(id) kopiert die Datei und liefert
+// { storedName, size }. Scheitert danach das Speichern der Datenbank, wird
+// der Eintrag zurückgenommen und der Fehler weitergereicht; die kopierte
+// Datei räumt der Aufrufer weg.
+function addDocument(db, input = {}, storeFile) {
+  ensureJsonDb(db);
+  if (typeof storeFile !== "function") throw new Error("storeFile fehlt");
+  const appId = toPositiveNumber(input.applicationId ?? input.application_id);
+  if (!appId || !db.state.applications.some(row => row.id === appId)) throw new Error("Application not found");
+  const kind = parseDocumentKind(input.kind);
+  const originalName = typeof input.originalName === "string" ? input.originalName.trim() : "";
+  if (!originalName) throw new Error("'originalName' is required");
+  if (originalName.length > MAX_DOCUMENT_NAME_LENGTH) throw new Error("'originalName' is too long");
+  // Nur lesbare Datenbank: verständliche Meldung, bevor etwas kopiert wird.
+  if (db.readOnly) persist(db);
+  const id = nextId(db.state, "Document");
+  const stored = storeFile(id);
+  const row = {
+    id,
+    application_id: appId,
+    kind,
+    original_name: originalName,
+    stored_name: stored.storedName,
+    size: Number(stored.size) >= 0 ? Number(stored.size) : 0,
+    created_at: new Date().toISOString(),
+  };
+  db.state.documents.push(row);
+  try {
+    persist(db);
+  } catch (err) {
+    db.state.documents = db.state.documents.filter(doc => doc.id !== id);
+    throw err;
+  }
+  return documentView(row);
+}
+
+// Ändert die Art eines Dokuments (z. B. "Sonstiges" -> "Anschreiben").
+function updateDocument(db, id, patch = {}) {
+  ensureJsonDb(db);
+  const docId = toPositiveNumber(id);
+  if (!docId) throw new Error("Invalid id");
+  const row = db.state.documents.find(doc => doc.id === docId);
+  if (!row) return { changes: 0 };
+  if (!patch || !Object.prototype.hasOwnProperty.call(patch, "kind")) return { changes: 0 };
+  const kind = parseDocumentKind(patch.kind);
+  if (kind === row.kind) return { changes: 0 };
+  row.kind = kind;
+  persist(db);
+  return { changes: 1 };
+}
+
+// Entfernt den Eintrag und liefert ihn zurück, damit der Aufrufer die Datei
+// löschen kann.
+function deleteDocument(db, id) {
+  ensureJsonDb(db);
+  const docId = toPositiveNumber(id);
+  if (!docId) throw new Error("Invalid id");
+  const row = db.state.documents.find(doc => doc.id === docId);
+  if (!row) return null;
+  db.state.documents = db.state.documents.filter(doc => doc.id !== docId);
+  persist(db);
+  return { ...row };
+}
+
+function getDocumentKinds() {
+  return DOCUMENT_KINDS.map(o => ({ ...o }));
 }
 
 function getSettings(db) {
@@ -1597,4 +1767,11 @@ module.exports = {
   MAX_MONTHLY_GOAL,
   getSettings,
   updateSettings,
+  DOCUMENT_KINDS,
+  getDocumentKinds,
+  listDocuments,
+  getDocument,
+  addDocument,
+  updateDocument,
+  deleteDocument,
 };

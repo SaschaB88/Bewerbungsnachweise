@@ -146,8 +146,8 @@ test("getApplicationDeleteImpact counts linked contacts and the application's ac
   createActivity(db, { applicationId: app.id, type: "Call" });
   createContact(db, { applicationId: other.id, name: "Fremd" });
   createActivity(db, { applicationId: other.id, type: "Mail" });
-  assert.deepStrictEqual(getApplicationDeleteImpact(db, app.id), { contacts: 2, activities: 1 });
-  assert.deepStrictEqual(getApplicationDeleteImpact(db, createApplication(db, { company: "Leer" }).id), { contacts: 0, activities: 0 });
+  assert.deepStrictEqual(getApplicationDeleteImpact(db, app.id), { contacts: 2, activities: 1, documents: 0 });
+  assert.deepStrictEqual(getApplicationDeleteImpact(db, createApplication(db, { company: "Leer" }).id), { contacts: 0, activities: 0, documents: 0 });
   assert.strictEqual(getApplicationDeleteImpact(db, 9999), null);
   expectThrow(() => getApplicationDeleteImpact(db, "abc"), /Invalid id/);
   // Activities go with the application, linked contacts stay and only lose the link.

@@ -69,12 +69,12 @@ function writeSchema6File(file) {
 }
 
 test("Schema 7: Migration bildet Firmen und Verknüpfungen ohne Datenverlust", t => {
-  assert.strictEqual(SCHEMA_VERSION, 7);
+  assert.ok(SCHEMA_VERSION >= 7);
   const file = path.join(makeTempDir(t), "apptracker.json");
   writeSchema6File(file);
   const db = openDatabase({ path: file });
   assert.strictEqual(db.recovery, null);
-  assert.strictEqual(db.state.meta.schemaVersion, 7);
+  assert.strictEqual(db.state.meta.schemaVersion, SCHEMA_VERSION);
 
   // Gleiche Namen (Groß-/Kleinschreibung, Leerraum) ergeben eine Firma.
   const companies = listCompanies(db);
@@ -115,7 +115,7 @@ test("Schema 7: Migration bildet Firmen und Verknüpfungen ohne Datenverlust", t
 
   // Nach dem Speichern liest sich die Datei identisch wieder ein (keine doppelte Migration).
   const reopened = openDatabase({ path: file });
-  assert.strictEqual(reopened.state.meta.schemaVersion, 7);
+  assert.strictEqual(reopened.state.meta.schemaVersion, SCHEMA_VERSION);
   assert.strictEqual(listCompanies(reopened).length, 3);
   assert.deepStrictEqual(reopened.state.contactApplications, db.state.contactApplications);
 });
@@ -242,7 +242,7 @@ test("Kontakte sind n:m mit Bewerbungen verknüpft", () => {
 
   // Löschen einer Bewerbung lässt den Kontakt bestehen, Löschen des Kontakts entfernt die Verknüpfungen.
   linkContactToApplication(db, id, a1.id);
-  assert.deepStrictEqual(getApplicationDeleteImpact(db, b1.id), { contacts: 1, activities: 0 });
+  assert.deepStrictEqual(getApplicationDeleteImpact(db, b1.id), { contacts: 1, activities: 0, documents: 0 });
   deleteApplication(db, b1.id);
   assert.deepStrictEqual(listContacts(db).find(c => c.id === id).application_ids, [a1.id]);
   deleteContact(db, id);
