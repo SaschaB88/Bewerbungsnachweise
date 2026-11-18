@@ -90,6 +90,10 @@ contextBridge.exposeInMainWorld("api", {
   updateSettings: async (patch) => {
     return await ipcRenderer.invoke("update-settings", patch);
   },
+  // Dashboard-Kennzahlen (Review Punkt 10), siehe src/dashboardStats.js
+  getDashboardStats: async () => {
+    return await ipcRenderer.invoke("get-dashboard-stats");
+  },
   getMonthlyGoal: async () => {
     return await ipcRenderer.invoke("get-monthly-goal");
   },

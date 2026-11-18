@@ -2,23 +2,9 @@ import React, { useEffect, useState } from 'react'
 import ProofPage from './ProofPage.jsx'
 
 export default function App() {
-  const [stats, setStats] = useState({ applications: 0, contacts: 0, activities: 0 })
   const [showForm, setShowForm] = useState(false)
   const [notice, setNotice] = useState(null)
   const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'contacts' | 'actions' | 'proof'
-
-  useEffect(() => {
-    const api = window.api
-    const refreshStats = async () => {
-      if (api && api.getStats) {
-        try { const s = await api.getStats(); setStats(s) } catch {}
-      }
-    }
-    refreshStats()
-    const onStatsChanged = () => { refreshStats() }
-    window.addEventListener('statsChanged', onStatsChanged)
-    return () => window.removeEventListener('statsChanged', onStatsChanged)
-  }, [])
 
   return (
     <div className="container">
@@ -36,7 +22,6 @@ export default function App() {
         <main className="content">
           {page === 'dashboard' && (
             <DashboardView
-              stats={stats}
               showForm={showForm}
               setShowForm={setShowForm}
               notice={notice}
@@ -44,12 +29,7 @@ export default function App() {
                 setShowForm(false)
                 setNotice('Bewerbung erfolgreich erstellt')
                 setTimeout(() => setNotice(null), 2500)
-                const api = window.api
-                if (api && api.getStats) {
-                  const s = await api.getStats()
-                  setStats(s)
-                }
-                // notify other views
+                // Dashboard-Kennzahlen und andere Ansichten neu laden
                 window.dispatchEvent(new Event('statsChanged'))
               }}
             />
@@ -72,12 +52,100 @@ export default function App() {
   )
 }
 
-function Card({ label, value }) {
+function Card({ label, value, hint }) {
   return (
     <div className="card">
       <div className="kpi-label">{label}</div>
       <div className="kpi">{String(value)}</div>
+      {hint && <div className="kpi-hint">{hint}</div>}
     </div>
+  )
+}
+
+// Dashboard-Kennzahlen (Review Punkt 10). Berechnung und Texte kommen aus
+// src/dashboardStats.js im Main-Prozess.
+function useDashboardStats() {
+  const [stats, setStats] = useState(null)
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const s = await window.api?.getDashboardStats?.()
+        if (s) setStats(s)
+      } catch {}
+    }
+    load()
+    window.addEventListener('statsChanged', load)
+    return () => window.removeEventListener('statsChanged', load)
+  }, [])
+  return stats
+}
+
+function KpiCards({ stats }) {
+  if (!stats) return null
+  const t = stats.texts
+  return (
+    <section className="kpi-grid">
+      <Card label="Offene Bewerbungen" value={stats.open} hint={t.openHint} />
+      <Card label="Diese Woche beworben" value={stats.thisWeek} hint={t.weekTrend} />
+      <Card label="Antwortquote" value={t.responseRate} hint={t.rateBase} />
+      <Card label="Einladungsquote" value={t.interviewRate} hint={t.rateBase} />
+      <Card label="Ø Tage bis Antwort" value={t.avgDaysToResponse} hint={t.avgBase} />
+    </section>
+  )
+}
+
+// Horizontale Balken, Breite relativ zum größten Wert (bzw. zu `base`).
+function BarList({ items, base, ariaLabel }) {
+  const max = base || Math.max(1, ...items.map(i => i.count))
+  return (
+    <ul className="bar-list" aria-label={ariaLabel}>
+      {items.map(item => (
+        <li key={item.key} className="bar-row">
+          <span className="bar-label">{item.label}</span>
+          <span className="bar-track">
+            <span className="bar-fill" style={{ width: `${Math.round((item.count / max) * 100)}%` }} />
+          </span>
+          <span className="bar-value">{item.count}{item.percent !== undefined && item.percent !== null ? ` (${item.percent} %)` : ''}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function OverviewPanel({ stats }) {
+  if (!stats) return null
+  if (stats.total === 0) {
+    return (
+      <section className="panel overview-panel" style={{ marginTop: 16 }}>
+        <h2 className="panel-title">Übersicht</h2>
+        <p className="panel-subtitle">Noch keine Bewerbungen erfasst. Trage die erste über „Bewerbung eintragen“ ein.</p>
+      </section>
+    )
+  }
+  return (
+    <section className="panel overview-panel" style={{ marginTop: 16 }}>
+      <div className="overview-grid">
+        <div>
+          <h2 className="panel-title">Offen nach Status</h2>
+          {stats.openByStatus.length ? (
+            <BarList
+              ariaLabel="Offene Bewerbungen nach Status"
+              items={stats.openByStatus.map(s => ({ key: s.status, label: s.label, count: s.count }))}
+            />
+          ) : (
+            <p className="panel-subtitle">Keine offenen Bewerbungen.</p>
+          )}
+        </div>
+        <div>
+          <h2 className="panel-title">Verlauf aller Bewerbungen</h2>
+          {stats.sent ? (
+            <BarList ariaLabel="Funnel" base={stats.sent} items={stats.funnel} />
+          ) : (
+            <p className="panel-subtitle">Noch nichts abgeschickt.</p>
+          )}
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -247,7 +315,8 @@ function NextUpPanel() {
   )
 }
 
-function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
+function DashboardView({ showForm, setShowForm, notice, onCreated }) {
+  const stats = useDashboardStats()
   return (
     <>
       <header>
@@ -258,13 +327,10 @@ function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
         </div>
         {notice && <p className="notice">{notice}</p>}
       </header>
-      <section className="kpi-grid">
-        <Card label="Bewerbungen" value={stats.applications} />
-        <Card label="Kontakte" value={stats.contacts} />
-        <Card label="Aktivitäten" value={stats.activities} />
-      </section>
+      <KpiCards stats={stats} />
       <MonthlyGoalPanel />
       <NextUpPanel />
+      <OverviewPanel stats={stats} />
       {showForm && (
         <section style={{ marginTop: 20 }}>
           <div className="panel">
