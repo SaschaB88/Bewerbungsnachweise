@@ -18,6 +18,7 @@ const {
   RESULT_OPTIONS,
 } = require("./applicationFields");
 const { toStatusKey, STATUS_OPTIONS } = require("./statusWorkflow");
+const { isValidHttpUrl } = require("./httpUrl.mjs");
 const { createApplication, runInTransaction, openDatabase, exportState } = require("./db");
 
 const MAX_IMPORT_ROWS = 5000;
@@ -375,7 +376,7 @@ function rowToInput(cells, columns) {
         break;
       }
       case "url":
-        if (/^https?:\/\/\S+$/i.test(value)) input.url = value;
+        if (isValidHttpUrl(value)) input.url = value;
         else if (/^www\.\S+$/i.test(value)) input.url = `https://${value}`;
         else extraNotes.push(`${col.header}: ${value}`);
         break;

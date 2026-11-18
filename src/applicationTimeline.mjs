@@ -7,21 +7,10 @@
 
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 
-// Gibt die normalisierte URL zurück, wenn sie http(s) ist, sonst null.
-// Gegenstück zu safeExternalUrl in src/htmlSafety.js (Main-Prozess). Im
-// Renderer werden nur so geprüfte Werte als Link (href) ausgegeben; alles
-// andere (javascript:, data:, file: ...) erscheint als reiner Text.
-export function safeHttpUrl(value) {
-  if (typeof value !== 'string' || !value.trim()) return null
-  let parsed
-  try {
-    parsed = new URL(value.trim())
-  } catch {
-    return null
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
-  return parsed.href
-}
+// Link-Prüfung für den Renderer: siehe src/httpUrl.mjs (eine Umsetzung für
+// Renderer und Main-Prozess). Im Renderer werden nur so geprüfte Werte als
+// Link (href) ausgegeben; alles andere erscheint als reiner Text.
+export { safeHttpUrl } from './httpUrl.mjs'
 
 // Detailtext einer Aktivität im Zeitstrahl: Ergebnis, Ort/Link, Teilnehmer
 // (Review Punkt 15) und Notizen, je eine Zeile.

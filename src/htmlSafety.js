@@ -9,7 +9,7 @@
 //   data:, file: usw. werden verworfen.
 //
 // Die Detailansicht einer Bewerbung lebt seit Review Punkt 12 im React-Renderer
-// (src/applicationTimeline.mjs, renderer/App.jsx), nicht mehr als eigenes Fenster.
+// (src/applicationTimeline.mjs, renderer/components/ApplicationDetailPanel.jsx), nicht mehr als eigenes Fenster.
 
 const HTML_ESCAPES = {
   "&": "&amp;",
@@ -26,17 +26,8 @@ function escapeHtml(value) {
 }
 
 // Gibt die normalisierte URL zurück, wenn sie http(s) ist, sonst null.
-function safeExternalUrl(value) {
-  if (typeof value !== "string" || !value.trim()) return null;
-  let parsed;
-  try {
-    parsed = new URL(value.trim());
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-  return parsed.href;
-}
+// Umsetzung in src/httpUrl.mjs (gemeinsam mit dem Renderer).
+const { safeHttpUrl: safeExternalUrl } = require("./httpUrl.mjs");
 
 // mailto:- und tel:-Links aus der Oberfläche (Kontakte, Review Punkt 13) gibt
 // der Main-Prozess an das System weiter. Erlaubt sind nur eine schlichte

@@ -26,6 +26,7 @@ const {
   activityTypeLabel,
   getActivityTypeOptions,
 } = require("./activityTypes");
+const { isValidHttpUrl } = require("./httpUrl.mjs");
 
 // Version des Dateiformats. Jede Änderung an der Struktur erhöht sie und bekommt
 // einen Migrationsschritt in migrateState().
@@ -1884,16 +1885,6 @@ function toPositiveNumber(value) {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return 0;
   return Math.trunc(num);
-}
-
-function isValidHttpUrl(value) {
-  if (!value) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function ensureJsonDb(db) {
