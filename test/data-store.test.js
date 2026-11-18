@@ -60,6 +60,8 @@ test("Store: Bewerbungsänderung erreicht Dashboard und Listen", async () => {
   }
   assert.deepStrictEqual(AFFECTS.settings, ["goal"]);
   assert.deepStrictEqual(AFFECTS.document, ["detail"]);
+  // Wiederherstellen einer Sicherung lädt alles neu.
+  assert.deepStrictEqual(AFFECTS.restore, [...(await load()).RESOURCES, "detail"]);
 });
 
 test("Store: Änderung während des Ladens führt zu einem weiteren Ladevorgang", async () => {

@@ -57,5 +57,5 @@ test("alle Dialoge laufen über Modal mit Fokusfalle, Drawer hält den Fokus", (
 test("Navigation meldet die aktuelle Seite", () => {
   const src = read("renderer/App.jsx");
   assert.match(src, /<nav className="nav" aria-label="Hauptnavigation">/);
-  assert.strictEqual((src.match(/aria-current=\{page==='\w+' \? 'page' : undefined\}/g) || []).length, 6);
+  assert.strictEqual((src.match(/aria-current=\{page==='\w+' \? 'page' : undefined\}/g) || []).length, 7);
 });

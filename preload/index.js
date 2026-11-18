@@ -170,6 +170,26 @@ contextBridge.exposeInMainWorld("api", {
   exportActivityIcs: async (activityId) => {
     return await ipcRenderer.invoke("export-activity-ics", activityId);
   },
+  // Datensicherung und CSV-Import: Auswahl per Dialog im Main-Prozess,
+  // Bestätigung nur über das zurückgegebene Token.
+  exportBackup: async () => {
+    return await ipcRenderer.invoke("export-backup");
+  },
+  chooseRestoreFile: async () => {
+    return await ipcRenderer.invoke("choose-restore-file");
+  },
+  restoreBackup: async (token) => {
+    return await ipcRenderer.invoke("restore-backup", token);
+  },
+  chooseImportCsv: async () => {
+    return await ipcRenderer.invoke("choose-import-csv");
+  },
+  importCsv: async (token) => {
+    return await ipcRenderer.invoke("import-csv", token);
+  },
+  cancelPendingImport: async () => {
+    return await ipcRenderer.invoke("cancel-pending-import");
+  },
 });
 
 

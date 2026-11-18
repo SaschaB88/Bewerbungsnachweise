@@ -17,6 +17,9 @@ const { documentsRoot, ALLOWED_EXTENSIONS } = require("../src/documentStore");
 const { attachDocuments, documentFilePath, removeDocument, removeApplication, withFileStatus } = require("../src/documentService");
 const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
 const { collectReminders, groupReminders, dueForNotification, notificationContent, buildIcs, icsFileName } = require("../src/reminders");
+const { createBackup, backupFileName, writeBackupFile, readBackupFile, restoreBackup } = require("../src/backup");
+const { decodeCsvBuffer, buildImportPreview, importApplications, MAX_CSV_BYTES } = require("../src/csvImport");
+const crypto = require("node:crypto");
 
 let dbHandle = null;
 // Ablage für Dokumente pro Bewerbung (Review Punkt 14): <userData>/documents
@@ -442,6 +445,107 @@ app.whenReady().then(() => {
     if (canceled || !filePath) return { ok: false, reason: "canceled" };
     fs.writeFileSync(filePath, ics, "utf8");
     return { ok: true, path: filePath };
+  });
+
+  // Datensicherung (Review: Backup, Import und Export). Dateien wählt der
+  // Nutzer im Dialog des Main-Prozesses; geprüfte Sicherungen und
+  // CSV-Vorschauen bleiben hier und werden nur per Token bestätigt, der
+  // Renderer schickt nie Pfade oder Daten zurück.
+  const pending = { restore: null, csv: null };
+  const newToken = () => crypto.randomBytes(16).toString("hex");
+  const takePending = (kind, token) => {
+    const entry = pending[kind];
+    if (!entry || typeof token !== "string" || entry.token !== token) {
+      throw new Error("Die Auswahl ist abgelaufen. Bitte die Datei erneut wählen.");
+    }
+    pending[kind] = null;
+    return entry;
+  };
+
+  ipcMain.handle("export-backup", async (evt) => {
+    if (!dbHandle || !documentsDir) throw new Error("Datenbank nicht initialisiert");
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: "Sicherung speichern",
+      defaultPath: path.join(app.getPath("documents"), backupFileName()),
+      filters: [{ name: "Sicherung (JSON)", extensions: ["json"] }],
+    });
+    if (canceled || !filePath) return { ok: false, reason: "canceled" };
+    const res = writeBackupFile(filePath, createBackup(dbHandle, documentsDir));
+    return { ok: true, ...res };
+  });
+
+  ipcMain.handle("choose-restore-file", async (evt) => {
+    if (!dbHandle || !documentsDir) throw new Error("Datenbank nicht initialisiert");
+    pending.restore = null;
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: "Sicherung wiederherstellen",
+      defaultPath: app.getPath("documents"),
+      properties: ["openFile"],
+      filters: [{ name: "Sicherung (JSON)", extensions: ["json"] }],
+    });
+    if (canceled || !filePaths || !filePaths.length) return { ok: false, reason: "canceled" };
+    const parsed = readBackupFile(filePaths[0]);
+    const token = newToken();
+    pending.restore = { token, parsed };
+    return { ok: true, token, fileName: path.basename(filePaths[0]), summary: parsed.summary };
+  });
+
+  ipcMain.handle("restore-backup", async (_evt, token) => {
+    if (!dbHandle || !documentsDir) throw new Error("Datenbank nicht initialisiert");
+    const { parsed } = takePending("restore", token);
+    return { ok: true, ...restoreBackup(dbHandle, documentsDir, parsed) };
+  });
+
+  ipcMain.handle("cancel-pending-import", async () => {
+    pending.restore = null;
+    pending.csv = null;
+    return { ok: true };
+  });
+
+  ipcMain.handle("choose-import-csv", async (evt) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    pending.csv = null;
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: "Bewerbungen aus CSV importieren",
+      defaultPath: app.getPath("documents"),
+      properties: ["openFile"],
+      filters: [{ name: "CSV (Excel)", extensions: ["csv", "txt"] }],
+    });
+    if (canceled || !filePaths || !filePaths.length) return { ok: false, reason: "canceled" };
+    const stat = fs.statSync(filePaths[0]);
+    if (stat.size > MAX_CSV_BYTES) throw new Error("Die CSV-Datei ist zu groß.");
+    const text = decodeCsvBuffer(fs.readFileSync(filePaths[0]));
+    const preview = buildImportPreview(text, dbHandle);
+    const token = newToken();
+    pending.csv = { token, text };
+    return {
+      ok: true,
+      token,
+      fileName: path.basename(filePaths[0]),
+      columns: preview.columns,
+      counts: preview.counts,
+      rows: preview.rows.map(r => ({
+        line: r.line,
+        company: r.input.company || "",
+        role: r.input.role || "",
+        applied_at: r.input.applied_at || null,
+        status: r.input.status,
+        errors: r.errors,
+        warnings: r.warnings,
+        duplicate: r.duplicate,
+      })),
+    };
+  });
+
+  ipcMain.handle("import-csv", async (_evt, token) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const { text } = takePending("csv", token);
+    // Neu prüfen: Seit der Vorschau kann sich die Datenbank geändert haben.
+    const res = importApplications(dbHandle, buildImportPreview(text, dbHandle));
+    return { ok: true, imported: res.imported };
   });
 
   // Windows zeigt Benachrichtigungen nur mit gesetzter AppUserModelId an.

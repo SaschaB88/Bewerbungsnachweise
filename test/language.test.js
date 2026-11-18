@@ -14,7 +14,7 @@ const root = path.join(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 const load = () => import("../src/userMessage.mjs");
 
-const RENDERER_FILES = ["renderer/App.jsx", "renderer/ProofPage.jsx", "renderer/index.html"];
+const RENDERER_FILES = ["renderer/App.jsx", "renderer/ProofPage.jsx", "renderer/DataPage.jsx", "renderer/index.html"];
 
 // Sichtbarer Text ohne Kommentare und Import-Zeilen.
 function visibleSource(rel) {

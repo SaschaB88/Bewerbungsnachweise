@@ -708,20 +708,24 @@ function writeFileAtomic(filePath, payload) {
   }
 }
 
-function persist(db) {
-  if (!db || db.memory) return;
-  if (db.readOnly) {
-    if (db.recovery && db.recovery.newerSchema) {
-      throw new Error(
-        "Die Datenbankdatei stammt aus einer neueren Version der App. " +
-        "Speichern ist deaktiviert, damit keine Daten verloren gehen. Bitte die App aktualisieren."
-      );
-    }
-    throw new Error(
-      "Die Datenbankdatei ist beschädigt und konnte nicht gesichert werden. " +
-      "Speichern ist deaktiviert, damit keine Daten verloren gehen."
+function readOnlyError(db) {
+  if (db.recovery && db.recovery.newerSchema) {
+    return new Error(
+      "Die Datenbankdatei stammt aus einer neueren Version der App. " +
+      "Speichern ist deaktiviert, damit keine Daten verloren gehen. Bitte die App aktualisieren."
     );
   }
+  return new Error(
+    "Die Datenbankdatei ist beschädigt und konnte nicht gesichert werden. " +
+    "Speichern ist deaktiviert, damit keine Daten verloren gehen."
+  );
+}
+
+function persist(db) {
+  if (!db || db.memory) return;
+  // Innerhalb von runInTransaction wird erst am Ende einmal gespeichert.
+  if (db.batchDepth > 0) return;
+  if (db.readOnly) throw readOnlyError(db);
   // Einmal pro Sitzung (vor dem ersten Schreiben) ein Backup des letzten
   // gültigen Stands anlegen.
   if (!db.backupRotated) {
@@ -730,6 +734,75 @@ function persist(db) {
   }
   const payload = JSON.stringify(db.state, null, 2);
   writeFileAtomic(db.path, payload);
+}
+
+function assertWritable(db) {
+  if (db.readOnly) throw readOnlyError(db);
+}
+
+// Führt fn als Einheit aus: Alle Änderungen werden am Ende mit einem einzigen
+// Schreibvorgang gespeichert. Wirft fn oder das Speichern, wird der Zustand
+// davor wiederhergestellt (alles oder nichts, z. B. beim CSV-Import).
+function runInTransaction(db, fn) {
+  ensureJsonDb(db);
+  assertWritable(db);
+  const snapshot = JSON.parse(JSON.stringify(db.state));
+  db.batchDepth = (db.batchDepth || 0) + 1;
+  let result;
+  try {
+    result = fn(db);
+  } catch (err) {
+    db.batchDepth -= 1;
+    db.state = snapshot;
+    throw err;
+  }
+  db.batchDepth -= 1;
+  if (db.batchDepth === 0) {
+    try {
+      persist(db);
+    } catch (err) {
+      db.state = snapshot;
+      throw err;
+    }
+  }
+  return result;
+}
+
+// Prüft und normalisiert einen kompletten Datenbestand (z. B. aus einer
+// Sicherung) wie beim Laden der Datei. Wirft bei ungültigem Inhalt und bei
+// Daten aus einer neueren App-Version.
+function stateFromObject(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Datei enthält kein gültiges Datenbankobjekt");
+  }
+  const state = buildState(parsed);
+  if (state.meta.schemaVersion > SCHEMA_VERSION) {
+    throw new Error(`Die Daten stammen aus einer neueren Version der App (Format ${state.meta.schemaVersion}, unterstützt: ${SCHEMA_VERSION}). Bitte die App aktualisieren.`);
+  }
+  return state;
+}
+
+// Kopie des aktuellen Datenbestands (für Sicherungen).
+function exportState(db) {
+  ensureJsonDb(db);
+  return JSON.parse(JSON.stringify(db.state));
+}
+
+// Ersetzt den kompletten Datenbestand (Wiederherstellen einer Sicherung) und
+// speichert ihn. Schlägt das Speichern fehl, bleibt der alte Stand erhalten.
+function replaceState(db, state) {
+  ensureJsonDb(db);
+  const next = stateFromObject(state);
+  const previous = db.state;
+  assertWritable(db);
+  db.state = next;
+  try {
+    persist(db);
+  } catch (err) {
+    db.state = previous;
+    throw err;
+  }
+  return next;
 }
 
 function nextId(state, key) {
@@ -752,6 +825,7 @@ function openDatabase(options = {}) {
     recovery,
     readOnly: Boolean(recovery && recovery.readOnly),
     backupRotated: false,
+    batchDepth: 0,
   };
 }
 
@@ -1837,6 +1911,10 @@ module.exports = {
   getApplicationFieldOptions,
   BACKUP_COUNT,
   resolveDbPath,
+  runInTransaction,
+  stateFromObject,
+  exportState,
+  replaceState,
   openDatabase,
   seedSampleData,
   getStats,

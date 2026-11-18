@@ -34,6 +34,7 @@ Alle Daten bleiben auf deinem Rechner. Es gibt kein Konto, keine Anmeldung und k
 - **Dokumente:** Anschreiben, Lebenslauf, Stellenanzeige oder Zeugnisse direkt an die Bewerbung hängen. Den Text der Stellenanzeige kannst du zusätzlich hineinkopieren, falls die Anzeige später offline geht.
 - **Suchen und Filtern:** Nach Firma, Stelle, Notizen oder Tags suchen, nach Status, Zeitraum oder Fundstelle filtern und erledigte Bewerbungen archivieren.
 - **Detailansicht mit Zeitstrahl:** Ein Klick auf eine Bewerbung zeigt alles auf einen Blick, inklusive eines Zeitstrahls aller Ereignisse.
+- **Datensicherung und Import:** Alle Daten samt Dokumenten in einer Datei sichern und wiederherstellen, bestehende Excel-Listen als CSV übernehmen.
 - **Helles und dunkles Design:** wählbar oder automatisch wie im Betriebssystem eingestellt.
 
 ---
@@ -103,6 +104,11 @@ Alles, was nach dem Abschicken passiert: Eingangsbestätigung, Telefoninterview,
 ### Nachweis
 Hier erstellst du die Liste für das Amt, siehe nächster Abschnitt.
 
+### Datensicherung
+- **Sicherung speichern:** schreibt alle Daten und angehängten Dokumente in eine einzige Datei (`Bewerbungs-Cockpit-Sicherung_<Datum>.json`).
+- **Sicherung wiederherstellen:** ersetzt alle aktuellen Daten durch den Stand einer Sicherung. Vorher zeigt die App, was in der Datei steckt, und hebt den bisherigen Stand auf (`apptracker.json.before-restore` und Ordner `documents.before-restore`).
+- **Bewerbungen aus CSV importieren:** für eine Liste, die du bisher in Excel geführt hast. In Excel „Speichern unter“ → „CSV (Trennzeichen-getrennt)“ wählen. Die erste Zeile braucht Überschriften wie „Firma“, „Stelle“, „Datum“, „Status“, „Art der Bewerbung“, „Fundstelle“, „Link“ oder „Notizen“. Spalten, die die App nicht kennt, landen in den Notizen. Vor dem Import siehst du eine Vorschau mit allen Zeilen; fehlerhafte Zeilen und Bewerbungen, die es schon gibt, werden übersprungen.
+
 Unten in der Seitenleiste stellst du unter **Darstellung** das Design ein: „Wie System“, „Dunkel“ oder „Hell“.
 
 ---
@@ -153,9 +159,9 @@ Darin findest du:
 - `apptracker.json.bak1` bis `.bak5`: automatische Sicherungen der letzten Sitzungen.
 - Ordner `documents`: Kopien deiner angehängten Dateien.
 
-**Sicherung:** Kopiere einfach den ganzen Ordner, zum Beispiel auf einen USB-Stick. Die automatischen `.bak`-Dateien sichern nur die Daten, nicht die angehängten Dokumente.
+**Sicherung:** Am einfachsten über **Datensicherung → Sicherung speichern**, das erfasst auch alle Dokumente. Alternativ den ganzen Ordner kopieren, zum Beispiel auf einen USB-Stick. Die automatischen `.bak`-Dateien sichern nur die Daten, nicht die angehängten Dokumente.
 
-**Umzug auf einen neuen Rechner:** App dort installieren, einmal starten und schließen, dann den gesicherten Ordner an dieselbe Stelle kopieren.
+**Umzug auf einen neuen Rechner:** App dort installieren, die Sicherungsdatei mitnehmen und unter **Datensicherung → Sicherung wiederherstellen** einspielen.
 
 ---
 
@@ -216,7 +222,7 @@ Entwicklungsläufe (`electron .`) verwenden einen eigenen Datenordner mit der En
 ### Projektaufbau
 - `electron/main.js`: Fenster, IPC, Datenzugriff, Erinnerungs-Timer, PDF-Export, Dokumentablage
 - `preload/index.js`: sichere Brücke zwischen Oberfläche und Main-Prozess (keine Node-APIs im Renderer)
-- `renderer/`: React-Oberfläche (`App.jsx`, `ProofPage.jsx`, `style.css`)
+- `renderer/`: React-Oberfläche (`App.jsx`, `ProofPage.jsx`, `DataPage.jsx`, `style.css`)
 - `src/db.js`: JSON-Speicher mit atomarem Schreiben (Temp-Datei + Umbenennen), Backups `.bak1` bis `.bak5` und Wiederherstellung bei beschädigter Datei
 - `src/statusWorkflow.js`: Status und erlaubte Übergänge
 - `src/reminders.js`: Fristen, „Als Nächstes“, Desktop-Benachrichtigungen, `.ics`-Export
@@ -224,6 +230,8 @@ Entwicklungsläufe (`electron .`) verwenden einen eigenen Datenordner mit der En
 - `src/dashboardStats.js`, `src/monthlyGoal.js`: Kennzahlen und Monatsziel
 - `src/applicationFilter.mjs`, `src/applicationTimeline.mjs`: Suche/Filter/Sortierung und Zeitstrahl
 - `src/documentStore.js`, `src/documentService.js`: Dokumentablage unter `userData/documents/<Bewerbungs-ID>/`; geöffnet wird nur über `shell.openPath` auf geprüfte Pfade
+- `src/backup.js`: Sicherung als JSON mit allen Dokumenten (Base64 + SHA-256), Prüfung und Wiederherstellen mit Vorher-Kopie und Rücktausch bei Fehlern
+- `src/csvImport.js`: CSV-Import (UTF-8/Windows-1252, `;`/`,`/Tab), Spaltenzuordnung über Überschriften, Vorschau mit Probelauf, Import als Transaktion (`runInTransaction` in `src/db.js`)
 - `src/boot.js`, `src/dashboard.js`: Startlogik und Ersatzseite, falls `dist/` nicht gebaut ist
 - `scripts/`: Start, Migration, Seed
 - `test/`: Tests

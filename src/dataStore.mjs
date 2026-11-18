@@ -31,6 +31,8 @@ export const AFFECTS = {
   activity: ['activities', 'applications', 'stats', 'reminders', 'detail'],
   document: ['detail'],
   settings: ['goal'],
+  // Wiederherstellen einer Sicherung ersetzt alles.
+  restore: [...RESOURCES, 'detail'],
 }
 
 export function affectedBy(kind) {
