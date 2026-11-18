@@ -410,6 +410,18 @@ function deleteApplication(db, id) {
   return { changes: 1 };
 }
 
+// Counts the records that deleteApplication would remove along with the application.
+function getApplicationDeleteImpact(db, id) {
+  ensureJsonDb(db);
+  const appId = Number(id);
+  if (!Number.isFinite(appId) || appId <= 0) throw new Error("Invalid id");
+  if (!db.state.applications.some(row => row.id === appId)) return null;
+  return {
+    contacts: db.state.contacts.filter(row => row.application_id === appId).length,
+    activities: db.state.activities.filter(row => row.application_id === appId).length,
+  };
+}
+
 function updateApplication(db, id, patch = {}) {
   ensureJsonDb(db);
   const appId = Number(id);
@@ -774,6 +786,7 @@ module.exports = {
   createApplication,
   listApplications,
   deleteApplication,
+  getApplicationDeleteImpact,
   updateApplication,
   listContacts,
   createContact,

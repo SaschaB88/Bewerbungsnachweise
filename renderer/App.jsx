@@ -111,6 +111,27 @@ function ApplicationsPage({ onBack }) {
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
+  // { id, loading, message } – what else gets deleted together with confirmItem
+  const [deleteImpact, setDeleteImpact] = useState(null)
+
+  const askDelete = async (item) => {
+    setConfirmItem(item)
+    setDeleteImpact({ id: item.id, loading: true, message: null })
+    let message
+    try {
+      const impact = await window.api.getApplicationDeleteImpact(item.id)
+      message = impact ? impact.message : null
+    } catch {
+      // Counts unavailable: still warn that dependent records go with it.
+      message = 'Zugehörige Kontakte und Aktivitäten werden dabei ebenfalls gelöscht.'
+    }
+    setDeleteImpact(prev => (prev && prev.id === item.id ? { ...prev, loading: false, message } : prev))
+  }
+
+  const closeDeleteDialog = () => {
+    setConfirmItem(null)
+    setDeleteImpact(null)
+  }
 
   useEffect(() => {
     let mounted = true
@@ -205,7 +226,7 @@ function ApplicationsPage({ onBack }) {
                           >Bearbeiten</button>
                           <button
                             className="btn btn-danger"
-                            onClick={(e) => { e.stopPropagation(); setConfirmItem(a) }}
+                            onClick={(e) => { e.stopPropagation(); askDelete(a) }}
                           >Löschen</button>
                         </div>
                       </td>
@@ -236,18 +257,23 @@ function ApplicationsPage({ onBack }) {
       )}
 
       {confirmItem && (
-        <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
+        <div className="modal-backdrop" onClick={closeDeleteDialog}>
           <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <h2>Eintrag löschen?</h2>
             <p>Möchtest du die Bewerbung “{confirmItem.company}” wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
+            {deleteImpact?.loading && <p>Prüfe zugehörige Kontakte und Aktivitäten…</p>}
+            {deleteImpact && !deleteImpact.loading && deleteImpact.message && (
+              <p><strong>{deleteImpact.message}</strong></p>
+            )}
             <div className="modal-actions">
-              <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
+              <button className="btn btn-ghost" onClick={closeDeleteDialog}>Abbrechen</button>
               <button
                 className="btn btn-danger"
+                disabled={!!deleteImpact?.loading}
                 onClick={async () => {
                   try {
                     await window.api.deleteApplication(confirmItem.id)
-                    setConfirmItem(null)
+                    closeDeleteDialog()
                     setApps(prev => prev.filter(x => x.id !== confirmItem.id))
                     setNotice('Bewerbung gelöscht')
                     setTimeout(() => setNotice(null), 2000)

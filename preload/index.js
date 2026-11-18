@@ -60,6 +60,9 @@ contextBridge.exposeInMainWorld("api", {
   deleteActivity: async (id) => {
     return await ipcRenderer.invoke("delete-activity", id);
   },
+  getApplicationDeleteImpact: async (id) => {
+    return await ipcRenderer.invoke("get-application-delete-impact", id);
+  },
   deleteApplication: async (id) => {
     return await ipcRenderer.invoke("delete-application", id);
   },

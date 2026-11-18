@@ -7,7 +7,8 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
 const path = require("node:path");
 const { dashboardData, renderDashboard } = require("../src/dashboard");
 const { renderApplicationDetail, safeExternalUrl } = require("../src/detailView");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses } = require("../src/db");
+const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses } = require("../src/db");
 
 let dbHandle = null;
 
@@ -172,6 +173,13 @@ app.whenReady().then(() => {
     if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     const res = await deleteActivity(dbHandle, id);
     return res;
+  });
+
+  ipcMain.handle("get-application-delete-impact", async (_evt, id) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const impact = await getApplicationDeleteImpact(dbHandle, id);
+    if (!impact) return null;
+    return { ...impact, message: describeApplicationDeleteImpact(impact) };
   });
 
   ipcMain.handle("delete-application", async (_evt, id) => {
