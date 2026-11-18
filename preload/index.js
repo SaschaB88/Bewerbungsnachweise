@@ -99,6 +99,13 @@ contextBridge.exposeInMainWorld("api", {
   exportProof: async (payload) => {
     return await ipcRenderer.invoke("export-proof", payload);
   },
+  // Als Nächstes (Review Punkt 9): { groups, counts, total }
+  getReminders: async () => {
+    return await ipcRenderer.invoke("get-reminders");
+  },
+  exportActivityIcs: async (activityId) => {
+    return await ipcRenderer.invoke("export-activity-ics", activityId);
+  },
   focusWindow: async () => {
     return await ipcRenderer.invoke("focus-window");
   },

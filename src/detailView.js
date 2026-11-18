@@ -114,6 +114,8 @@ function renderProofFields(a) {
     field("Gehaltsrahmen", escapeHtml(a.salary_range)),
     field("Ergebnis", escapeHtml(optionLabel(RESULT_OPTIONS, a.result))),
     field("Abgeschlossen am", formatDay(a.closed_at)),
+    field("Bewerbungsschluss", formatDay(a.deadline)),
+    field("Nachfassen am", formatDay(a.follow_up_at)),
     field("Zuletzt geändert", formatDate(a.updated_at)),
   ].join("");
 }

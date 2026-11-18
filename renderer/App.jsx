@@ -174,6 +174,79 @@ function MonthlyGoalPanel() {
   )
 }
 
+const NEXT_UP_GROUPS = [
+  { key: 'overdue', title: 'Überfällig' },
+  { key: 'today', title: 'Heute' },
+  { key: 'week', title: 'Nächste 7 Tage' },
+  { key: 'hint', title: 'Nachfassen?' },
+]
+
+// "Als Nächstes" (Review Punkt 9): Fristen, Termine und Nachfass-Hinweise.
+// Zusammenstellung und Texte kommen aus src/reminders.js im Main-Prozess.
+function NextUpPanel() {
+  const [data, setData] = useState(null)
+  const [message, setMessage] = useState(null)
+
+  async function load() {
+    try {
+      const d = await window.api?.getReminders?.()
+      if (d) setData(d)
+    } catch {}
+  }
+
+  useEffect(() => {
+    load()
+    const onStatsChanged = () => { load() }
+    window.addEventListener('statsChanged', onStatsChanged)
+    return () => window.removeEventListener('statsChanged', onStatsChanged)
+  }, [])
+
+  async function exportIcs(item) {
+    setMessage(null)
+    try {
+      const res = await window.api.exportActivityIcs(item.activity_id)
+      if (res?.ok) setMessage(`Kalenderdatei gespeichert: ${res.path}`)
+    } catch (err) {
+      const msg = err?.message || String(err)
+      setMessage(msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
+
+  if (!data) return null
+
+  return (
+    <section className="panel next-up-panel" style={{ marginTop: 16 }}>
+      <h2 className="panel-title">Als Nächstes</h2>
+      {data.total === 0 ? (
+        <p className="panel-subtitle">Keine offenen Fristen oder Termine in den nächsten 7 Tagen.</p>
+      ) : (
+        NEXT_UP_GROUPS.filter(g => data.groups[g.key]?.length).map(g => (
+          <div key={g.key} className={`next-up-group next-up-${g.key}`}>
+            <h3 className="next-up-title">{g.title} <span className="badge">{data.groups[g.key].length}</span></h3>
+            <ul className="next-up-list">
+              {data.groups[g.key].map(item => (
+                <li key={item.key} className="next-up-item">
+                  <span className={`next-up-kind kind-${item.kind}`}>{item.kind === 'appointment' ? item.title : item.label}</span>
+                  <button
+                    type="button"
+                    className="link next-up-company"
+                    onClick={() => window.api.openApplicationWindow(item.application_id)}
+                  >{item.company}{item.role ? ` (${item.role})` : ''}</button>
+                  <span className="next-up-when">{item.day ? `${formatDay(item.day)}, ` : ''}{item.when}</span>
+                  {item.kind === 'appointment' && (
+                    <button type="button" className="btn btn-ghost btn-small" onClick={() => exportIcs(item)}>.ics</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+      {message && <p className="goal-hint">{message}</p>}
+    </section>
+  )
+}
+
 function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
   return (
     <>
@@ -191,6 +264,7 @@ function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
         <Card label="Aktivitäten" value={stats.activities} />
       </section>
       <MonthlyGoalPanel />
+      <NextUpPanel />
       {showForm && (
         <section style={{ marginTop: 20 }}>
           <div className="panel">
@@ -934,6 +1008,16 @@ function toDateTimeLocalValue(value) {
   return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
+// Aktivitäten mit Datum ab heute gelten als Termine (Review Punkt 9).
+function isUpcoming(value) {
+  if (!value) return false;
+  const d = new Date(value);
+  if (Number.isNaN(d.valueOf())) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return d >= today;
+}
+
 function ActionsPage() {
   const [activities, setActivities] = useState([]);
   const [applications, setApplications] = useState([]);
@@ -1051,7 +1135,7 @@ function ActionsPage() {
                     <tr key={act.id} {...rowProps}>
                       <td>{act.type}</td>
                       <td>{companyLabel}</td>
-                      <td>{formattedDate}</td>
+                      <td>{formattedDate}{isUpcoming(act.date) && <> <span className="badge">Termin</span></>}</td>
                       <td className="prewrap">{act.notes || ''}</td>
                       <td>{createdAt}</td>
                       <td>
@@ -1064,6 +1148,23 @@ function ActionsPage() {
                               setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')); }, 10);
                             }}
                           >Bearbeiten</button>
+                          {isUpcoming(act.date) && (
+                            <button
+                              className="btn"
+                              title="Termin als Kalenderdatei (.ics) speichern"
+                              onClick={async () => {
+                                try {
+                                  const res = await window.api.exportActivityIcs(act.id);
+                                  if (res?.ok) {
+                                    setNotice('Kalenderdatei gespeichert');
+                                    setTimeout(() => setNotice(null), 2500);
+                                  }
+                                } catch (e) {
+                                  setError(e?.message || String(e));
+                                }
+                              }}
+                            >Kalender</button>
+                          )}
                           <button
                             className="btn btn-danger"
                             onClick={() => setConfirmItem(act)}
@@ -1516,6 +1617,7 @@ const EXTRA_TEXT_FIELDS = [
   'applied_at', 'channel', 'source', 'vv_number', 'vv_response_due',
   'employer_street', 'employer_zip', 'employer_city', 'location', 'work_mode',
   'employment_type', 'salary_range', 'reference_number', 'result', 'closed_at',
+  'deadline', 'follow_up_at',
 ]
 
 // Formularwerte aus einer gespeicherten Bewerbung (oder leer für eine neue).
@@ -1593,6 +1695,10 @@ function ApplicationExtraFields({ form, onChange, options, idPrefix, showArchive
       </div>
       {form.placement_proposal && text('vv_number', 'VV-Nummer')}
       {form.placement_proposal && date('vv_response_due', 'Rückmeldung bis')}
+
+      <h3 className="form-section-title">Fristen</h3>
+      {date('deadline', 'Bewerbungsschluss')}
+      {date('follow_up_at', 'Nachfassen am')}
 
       <h3 className="form-section-title">Arbeitgeber und Stelle</h3>
       {text('employer_street', 'Straße und Hausnummer', { full: true })}

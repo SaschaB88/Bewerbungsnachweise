@@ -28,7 +28,9 @@ const {
 //   4: Einstellung monthly_goal (Mindestzahl Bewerbungen pro Monat)
 //   5: Status als stabiler Schlüssel ("applied" statt "Beworben") und
 //      Statushistorie status_history [{ from, to, at }] je Bewerbung
-const SCHEMA_VERSION = 5;
+//   6: Fristen je Bewerbung: deadline (Bewerbungsschluss) und follow_up_at
+//      (Nachfassen am)
+const SCHEMA_VERSION = 6;
 
 // Persönliche Angaben für die Kopfzeile des Nachweises (Text).
 const TEXT_SETTINGS_FIELDS = Object.freeze(["applicant_name", "customer_number", "bg_number"]);
@@ -192,6 +194,8 @@ function migrateState(state, fromVersion) {
   // Schlüssel. Die Historie bleibt für Altdaten leer: wann ein Status gesetzt
   // wurde, ist nicht bekannt, und ein geschätztes Datum würde Kennzahlen wie
   // "Tage bis Antwort" verfälschen.
+  // 6: deadline und follow_up_at sind für Altdaten leer
+  // (normalizeApplicationFields), weitere Schritte sind nicht nötig.
 }
 
 function backupPath(filePath, index) {

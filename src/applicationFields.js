@@ -165,6 +165,9 @@ const APPLICATION_FIELDS = Object.freeze({
   result: enumField(RESULT_OPTIONS),
   closed_at: dayField(),
   archived: boolField(),
+  // Fristen und Erinnerungen (Review Punkt 9)
+  deadline: dayField(),
+  follow_up_at: dayField(),
 });
 
 const APPLICATION_FIELD_NAMES = Object.freeze(Object.keys(APPLICATION_FIELDS));

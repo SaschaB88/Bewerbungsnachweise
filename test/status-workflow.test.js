@@ -114,7 +114,7 @@ test("Historie übersteht einen Neustart", t => {
 });
 
 test("Migration auf Schema 5: deutsche Statuswerte werden zu Schlüsseln, Historie bleibt leer", t => {
-  assert.strictEqual(SCHEMA_VERSION, 5);
+  assert.ok(SCHEMA_VERSION >= 5);
   const file = path.join(makeTempDir(t), "apptracker.json");
   const legacy = ["Geplant", "Beworben", "Vorstellungsgespräch", "Angebot", "Eingestellt", "Abgelehnt", "Zurückgestellt", "Unsinn"];
   fs.writeFileSync(file, JSON.stringify({
@@ -127,7 +127,7 @@ test("Migration auf Schema 5: deutsche Statuswerte werden zu Schlüsseln, Histor
   }));
   const db = openDatabase({ path: file });
   assert.strictEqual(db.recovery, null);
-  assert.strictEqual(db.state.meta.schemaVersion, 5);
+  assert.strictEqual(db.state.meta.schemaVersion, SCHEMA_VERSION);
   const byId = Object.fromEntries(listApplications(db).map(a => [a.id, a]));
   assert.deepStrictEqual(
     legacy.map((_, i) => byId[i + 1].status),
@@ -135,10 +135,10 @@ test("Migration auf Schema 5: deutsche Statuswerte werden zu Schlüsseln, Histor
   );
   for (const app of Object.values(byId)) assert.deepStrictEqual(app.status_history, []);
 
-  // Beim nächsten Speichern landet Version 5 mit Schlüsseln in der Datei.
+  // Beim nächsten Speichern landet die aktuelle Version mit Schlüsseln in der Datei.
   updateApplication(db, 2, { status: "no_response" });
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.strictEqual(saved.meta.schemaVersion, 5);
+  assert.strictEqual(saved.meta.schemaVersion, SCHEMA_VERSION);
   assert.strictEqual(saved.applications.find(a => a.id === 6).status, "rejected");
   assert.deepStrictEqual(saved.applications.find(a => a.id === 2).status_history.map(h => [h.from, h.to]), [["applied", "no_response"]]);
 });
