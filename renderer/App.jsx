@@ -7,6 +7,7 @@ import {
 import { activityDetail, buildTimeline, formatTimelineDate, safeHttpUrl, safeMailto, safeTel } from '../src/applicationTimeline.mjs'
 import { validateApplicationForm } from '../src/applicationForm.mjs'
 import { userMessage } from '../src/userMessage.mjs'
+import { formatDay, formatDateTime, formatRelative, machineDate } from '../src/dateFormat.mjs'
 
 export default function App() {
   const [showForm, setShowForm] = useState(false)
@@ -569,7 +570,6 @@ function ApplicationsPage({ onBack }) {
             <table className="table">
               <thead>
                 <tr>
-                  <th>ID</th>
                   {sortHeader('company', 'Unternehmen')}
                   {sortHeader('role', 'Rolle')}
                   {sortHeader('status', 'Status')}
@@ -592,7 +592,6 @@ function ApplicationsPage({ onBack }) {
                   } : {}
                   return (
                     <tr key={a.id} {...rowProps}>
-                      <td>{a.id}</td>
                       <td>
                         {a.company}{a.archived && <> <span className="badge">Archiviert</span></>}
                         {Array.isArray(a.tags) && a.tags.length > 0 && (
@@ -614,8 +613,8 @@ function ApplicationsPage({ onBack }) {
                       <td>
                         {a.url ? <a className="link" href={a.url} target="_blank" rel="noreferrer">Link</a> : ''}
                       </td>
-                      <td>{formatDay(a.applied_at)}</td>
-                      <td>{new Date(a.created_at).toLocaleString()}</td>
+                      <td><DateText value={a.applied_at} /></td>
+                      <td><DateText value={a.created_at} primary="relative" /></td>
                       <td>
                         <div className="actions">
                           <button
@@ -1169,7 +1168,7 @@ function CompaniesPage() {
                       <td>{c.website ? <ExternalLink value={c.website} label="Website" /> : '–'}</td>
                       <td>
                         {c.application_count}
-                        {c.last_applied_at ? <span className="panel-subtitle"> · zuletzt {formatDay(c.last_applied_at)}</span> : null}
+                        {c.last_applied_at ? <span className="panel-subtitle"> · zuletzt {formatDay(c.last_applied_at)} ({formatRelative(c.last_applied_at)})</span> : null}
                       </td>
                       <td>{c.contact_count}</td>
                       <td>
@@ -1553,8 +1552,6 @@ function ActionsPage() {
                   const companyLabel = act.application_company
                     ? (act.application_role ? `${act.application_company} (${act.application_role})` : act.application_company)
                     : '-';
-                  const formattedDate = act.date ? new Date(act.date).toLocaleString() : '';
-                  const createdAt = act.created_at ? new Date(act.created_at).toLocaleString() : '';
                   const rowProps = rowClickable ? {
                     className: 'row-clickable',
                     onClick: (event) => {
@@ -1567,9 +1564,9 @@ function ActionsPage() {
                     <tr key={act.id} {...rowProps}>
                       <td>{activityLabel(act, typeOptions)}</td>
                       <td>{companyLabel}</td>
-                      <td>{formattedDate}{isUpcoming(act.date) && <> <span className="badge">Termin</span></>}</td>
+                      <td><DateText value={act.date} />{isUpcoming(act.date) && <> <span className="badge">Termin</span></>}</td>
                       <td className="prewrap">{activityDetail(act)}</td>
-                      <td>{createdAt}</td>
+                      <td><DateText value={act.created_at} primary="relative" /></td>
                       <td>
                         <div className="actions">
                           <button
@@ -2061,10 +2058,20 @@ function useApplicationFieldOptions() {
   return options
 }
 
-// "2026-11-03" -> "03.11.2026"
-function formatDay(value) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '')
-  return m ? `${m[3]}.${m[2]}.${m[1]}` : ''
+// Datum in de-DE mit relativer Angabe (Review P4). primary="relative"
+// zeigt "vor 3 Tagen" und das genaue Datum als Tooltip.
+function DateText({ value, primary = 'absolute' }) {
+  const absolute = formatDateTime(value)
+  if (!absolute) return null
+  const relative = formatRelative(value)
+  if (primary === 'relative') {
+    return <time dateTime={machineDate(value)} title={absolute}>{relative}</time>
+  }
+  return (
+    <time dateTime={machineDate(value)} title={relative}>
+      {absolute}{relative && <span className="date-relative"> · {relative}</span>}
+    </time>
+  )
 }
 
 function todayDayString() {
@@ -2673,7 +2680,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
             <section className="detail-section">
               <h3 className="detail-section-title">Nachweis und Details</h3>
               <div className="detail-grid">
-                <DetailField label="Beworben am">{formatDay(a.applied_at)}</DetailField>
+                <DetailField label="Beworben am">{a.applied_at ? <DateText value={a.applied_at} /> : null}</DetailField>
                 <DetailField label="Art der Bewerbung">{label(fieldOptions.channels, a.channel)}</DetailField>
                 <DetailField label="Fundstelle">{a.source}</DetailField>
                 <DetailField label="Kennziffer">{a.reference_number}</DetailField>
@@ -2688,7 +2695,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
                 <DetailField label="Bewerbungsschluss">{formatDay(a.deadline)}</DetailField>
                 <DetailField label="Nachfassen am">{formatDay(a.follow_up_at)}</DetailField>
                 <DetailField label="Abgeschlossen am">{formatDay(a.closed_at)}</DetailField>
-                <DetailField label="Zuletzt geändert">{a.updated_at ? formatTimelineDate(a.updated_at) : ''}</DetailField>
+                <DetailField label="Zuletzt geändert">{a.updated_at ? <DateText value={a.updated_at} /> : null}</DetailField>
                 <DetailField label="Notizen" full>{a.notes ? <div className="prewrap">{a.notes}</div> : null}</DetailField>
               </div>
             </section>

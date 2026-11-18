@@ -311,3 +311,7 @@ button, input, select, textarea, a { pointer-events: auto; }
 .timeline-title { font-weight: 600; overflow-wrap: anywhere; }
 .timeline-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .timeline-detail { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+
+/* Relative Datumsangabe neben dem Datum (Review P4) */
+.date-relative { color: var(--muted); font-size: 12px; white-space: nowrap; }
+time { white-space: nowrap; }
