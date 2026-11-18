@@ -1461,6 +1461,7 @@ function listActivities(db) {
       return {
         ...activityView(activity),
         application_company: application ? application.company : null,
+        application_role: application ? (application.role ?? null) : null,
       };
     });
 }
