@@ -61,9 +61,6 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             builder_flag: "linux zip"
-          - os: macos-latest
-            platform: mac
-            builder_flag: "mac zip"
           - os: windows-latest
             platform: windows
             builder_flag: "win zip"
