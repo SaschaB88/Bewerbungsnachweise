@@ -5,6 +5,7 @@ import {
   hasActiveFilters, distinctSources, parseTagInput, formatTagInput,
 } from '../src/applicationFilter.mjs'
 import { activityDetail, buildTimeline, formatTimelineDate, safeHttpUrl, safeMailto, safeTel } from '../src/applicationTimeline.mjs'
+import { validateApplicationForm } from '../src/applicationForm.mjs'
 
 export default function App() {
   const [showForm, setShowForm] = useState(false)
@@ -2200,14 +2201,6 @@ function AddApplicationForm({ onCreated, tagOptions = [] }) {
   const [submitting, setSubmitting] = useState(false)
   const companyRef = React.useRef(null)
 
-  function isValidHttpUrl(u) {
-    if (!u) return false
-    try {
-      const parsed = new URL(u)
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-    } catch { return false }
-  }
-
   useEffect(() => {
     // Autofocus company on mount
     setTimeout(() => { try { companyRef.current?.focus() } catch {} }, 0)
@@ -2223,16 +2216,9 @@ function AddApplicationForm({ onCreated, tagOptions = [] }) {
   async function onSubmit(e) {
     e.preventDefault()
     setError(null)
-    if (!form.company.trim()) {
-      setError("Unternehmen ist erforderlich")
-      return
-    }
-    if (!statusOptions.some(o => o.value === form.status)) {
-      setError("Ungültiger Status ausgewählt")
-      return
-    }
-    if (form.url && form.url.trim() && !isValidHttpUrl(form.url.trim())) {
-      setError("Bitte eine gültige URL angeben (http/https)")
+    const invalid = validateApplicationForm(form, statusOptions)
+    if (invalid) {
+      setError(invalid)
       return
     }
     try {
@@ -2269,8 +2255,8 @@ function AddApplicationForm({ onCreated, tagOptions = [] }) {
           <CompanyDatalist id="company-options-new" />
         </div>
         <div className="form-row">
-          <label>Rolle*:</label>
-          <input placeholder="z. B. Software Engineer" name="role" value={form.role} onChange={onChange} required />
+          <label>Rolle:</label>
+          <input placeholder="z. B. Software Engineer (leer bei Initiativbewerbung)" name="role" value={form.role} onChange={onChange} />
         </div>
         <div className="form-row">
           <label>Status*:</label>
@@ -2313,14 +2299,6 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
   const [submitting, setSubmitting] = useState(false)
   const companyRef = React.useRef(null)
 
-  function isValidHttpUrl(u) {
-    if (!u) return false
-    try {
-      const parsed = new URL(u)
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-    } catch { return false }
-  }
-
   useEffect(() => {
     setTimeout(() => { try { companyRef.current?.focus() } catch {} }, 0)
     const onHardFocus = () => { try { companyRef.current?.focus() } catch {} }
@@ -2335,16 +2313,9 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
   async function onSubmit(e) {
     e.preventDefault()
     setError(null)
-    if (!form.company.trim()) {
-      setError("Unternehmen ist erforderlich")
-      return
-    }
-    if (!statusOptions.some(o => o.value === form.status)) {
-      setError("Ungültiger Status ausgewählt")
-      return
-    }
-    if (form.url && form.url.trim() && !isValidHttpUrl(form.url.trim())) {
-      setError("Bitte eine gültige URL angeben (http/https)")
+    const invalid = validateApplicationForm(form, statusOptions)
+    if (invalid) {
+      setError(invalid)
       return
     }
     try {
@@ -2352,7 +2323,8 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
       await window.api.updateApplication({
         id: item.id,
         company: form.company,
-        role: form.role || undefined,
+        // Leerer String leert die Rolle (sie ist freiwillig).
+        role: form.role,
         // Status nur senden, wenn er im Formular geändert wurde. Sonst würde
         // ein zwischendurch in der Tabelle gesetzter Status (Schnellauswahl)
         // mit dem alten Wert überschrieben.
@@ -2385,8 +2357,8 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
           <CompanyDatalist id="company-options-edit" />
         </div>
         <div className="form-row">
-          <label>Rolle*:</label>
-          <input name="role" value={form.role} onChange={onChange} required />
+          <label>Rolle:</label>
+          <input name="role" value={form.role} onChange={onChange} />
         </div>
         <div className="form-row">
           <label>Status*:</label>
