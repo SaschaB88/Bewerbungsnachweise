@@ -82,6 +82,18 @@ contextBridge.exposeInMainWorld("api", {
   openApplicationWindow: async (id) => {
     return await ipcRenderer.invoke("open-application-window", id);
   },
+  getSettings: async () => {
+    return await ipcRenderer.invoke("get-settings");
+  },
+  updateSettings: async (patch) => {
+    return await ipcRenderer.invoke("update-settings", patch);
+  },
+  getProofPreview: async (period) => {
+    return await ipcRenderer.invoke("get-proof-preview", period);
+  },
+  exportProof: async (payload) => {
+    return await ipcRenderer.invoke("export-proof", payload);
+  },
   focusWindow: async () => {
     return await ipcRenderer.invoke("focus-window");
   },

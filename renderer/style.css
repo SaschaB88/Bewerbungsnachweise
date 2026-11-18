@@ -188,3 +188,7 @@ button, input, select, textarea, a { pointer-events: auto; }
 
 /* Keep sidebar on the left on most widths; optionally adjust below very small sizes */
 /* Desktop-only app: keep sidebar on the left; no mobile collapse */
+
+/* Nachweis-Seite */
+.btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.proof-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }

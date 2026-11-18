@@ -5,10 +5,12 @@
 
 const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
 const path = require("node:path");
+const fs = require("node:fs");
 const { dashboardData, renderDashboard } = require("../src/dashboard");
 const { renderApplicationDetail, safeExternalUrl } = require("../src/detailView");
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses, getApplicationFieldOptions } = require("../src/db");
+const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
 
 let dbHandle = null;
 
@@ -212,6 +214,46 @@ app.whenReady().then(() => {
     return res;
   });
 
+  ipcMain.handle("get-settings", async () => {
+    if (!dbHandle) return {};
+    return getSettings(dbHandle);
+  });
+
+  ipcMain.handle("update-settings", async (_evt, patch) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return updateSettings(dbHandle, patch || {});
+  });
+
+  // Vorschau für die Nachweis-Seite: dieselben Zeilen wie im Export.
+  ipcMain.handle("get-proof-preview", async (_evt, period) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return buildProofReport(listApplications(dbHandle), period, getSettings(dbHandle));
+  });
+
+  ipcMain.handle("export-proof", async (evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const format = payload && payload.format;
+    if (format !== "pdf" && format !== "csv") throw new Error("Unbekanntes Exportformat");
+    const report = buildProofReport(listApplications(dbHandle), payload, getSettings(dbHandle));
+    if (!report.rows.length) return { ok: false, reason: "empty" };
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    const filters = format === "pdf"
+      ? [{ name: "PDF-Dokument", extensions: ["pdf"] }]
+      : [{ name: "CSV (Excel)", extensions: ["csv"] }];
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      title: "Nachweis speichern",
+      defaultPath: path.join(app.getPath("documents"), proofFileName(report.period, format)),
+      filters,
+    });
+    if (canceled || !filePath) return { ok: false, reason: "canceled" };
+    if (format === "csv") {
+      fs.writeFileSync(filePath, renderProofCsv(report), "utf8");
+    } else {
+      fs.writeFileSync(filePath, await renderPdf(renderProofHtml(report)));
+    }
+    return { ok: true, path: filePath, count: report.rows.length };
+  });
+
   ipcMain.handle("open-application-window", async (_evt, id) => {
     createApplicationDetailWindow(Number(id));
     return { ok: true };
@@ -243,6 +285,37 @@ app.on("window-all-closed", () => {
 });
 
 module.exports = { createWindow };
+
+// Rendert HTML in einem unsichtbaren Fenster ohne Preload und ohne JavaScript
+// und druckt es als A4-PDF im Querformat.
+async function renderPdf(html) {
+  const win = new BrowserWindow({
+    show: false,
+    width: 1123,
+    height: 794,
+    backgroundColor: "#ffffff",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      javascript: false,
+    },
+  });
+  try {
+    await win.loadURL("data:text/html;charset=UTF-8," + encodeURIComponent(html));
+    return await win.webContents.printToPDF({
+      landscape: true,
+      pageSize: "A4",
+      printBackground: true,
+      preferCSSPageSize: true,
+      displayHeaderFooter: true,
+      headerTemplate: "<span></span>",
+      footerTemplate: PDF_FOOTER_TEMPLATE,
+    });
+  } finally {
+    win.destroy();
+  }
+}
 
 function createApplicationDetailWindow(appId) {
   const win = new BrowserWindow({

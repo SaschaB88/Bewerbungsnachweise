@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react'
+import ProofPage from './ProofPage.jsx'
 
 export default function App() {
   const [stats, setStats] = useState({ applications: 0, contacts: 0, activities: 0 })
   const [showForm, setShowForm] = useState(false)
   const [notice, setNotice] = useState(null)
-  const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'contacts' | 'actions'
+  const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'contacts' | 'actions' | 'proof'
 
   useEffect(() => {
     const api = window.api
@@ -29,6 +30,7 @@ export default function App() {
             <button className={`nav-item ${page==='applications'?'active':''}`} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('applications'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Deine Bewerbungen</button>
             <button className={`nav-item ${page==='contacts'?'active':''}`} onClick={()=>setPage('contacts')}>Kontakte</button>
             <button className={`nav-item ${page==='actions'?'active':''}`} onClick={()=>setPage('actions')}>Aktionen</button>
+            <button className={`nav-item ${page==='proof'?'active':''}`} onClick={()=>setPage('proof')}>Nachweis</button>
           </nav>
         </aside>
         <main className="content">
@@ -60,6 +62,9 @@ export default function App() {
           )}
           {page === 'actions' && (
             <ActionsPage />
+          )}
+          {page === 'proof' && (
+            <ProofPage />
           )}
         </main>
       </div>

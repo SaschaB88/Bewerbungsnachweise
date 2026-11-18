@@ -15,7 +15,29 @@ const {
 //   1: Ursprungsformat (ohne meta.schemaVersion)
 //   2: Bewerbung mit Nachweis-Feldern (applied_at, channel, source, ...),
 //      updated_at und archived
-const SCHEMA_VERSION = 2;
+//   3: Einstellungen (settings) mit Name, Kunden- und BG-Nummer für den
+//      Nachweis-Export
+const SCHEMA_VERSION = 3;
+
+// Persönliche Angaben für die Kopfzeile des Nachweises.
+const SETTINGS_FIELDS = Object.freeze(["applicant_name", "customer_number", "bg_number"]);
+const MAX_SETTING_LENGTH = 200;
+
+function emptySettings() {
+  const out = {};
+  for (const name of SETTINGS_FIELDS) out[name] = null;
+  return out;
+}
+
+function normalizeSettings(raw) {
+  const out = emptySettings();
+  if (!raw || typeof raw !== "object") return out;
+  for (const name of SETTINGS_FIELDS) {
+    const value = raw[name];
+    if (typeof value === "string" && value.trim()) out[name] = value.trim().slice(0, MAX_SETTING_LENGTH);
+  }
+  return out;
+}
 
 const allowedStatuses = [
   "Geplant",
@@ -35,6 +57,7 @@ const DEFAULT_STATE = Object.freeze({
     nextActivityId: 1,
     nextTagId: 1,
   },
+  settings: {},
   applications: [],
   contacts: [],
   activities: [],
@@ -45,6 +68,7 @@ const DEFAULT_STATE = Object.freeze({
 function deepCloneState() {
   return {
     meta: { ...DEFAULT_STATE.meta },
+    settings: emptySettings(),
     applications: [],
     contacts: [],
     activities: [],
@@ -91,6 +115,7 @@ function buildState(parsed) {
       nextTagId: Number(parsed.meta.nextTagId) > 0 ? Number(parsed.meta.nextTagId) : 1,
     };
   }
+  state.settings = normalizeSettings(parsed.settings);
   if (Array.isArray(parsed.applications)) state.applications = parsed.applications.map(normalizeApplicationRow).filter(Boolean);
   if (Array.isArray(parsed.contacts)) state.contacts = parsed.contacts.map(normalizeContactRow).filter(Boolean);
   if (Array.isArray(parsed.activities)) state.activities = parsed.activities.map(normalizeActivityRow).filter(Boolean);
@@ -122,6 +147,7 @@ function migrateState(state, fromVersion) {
       }
     }
   }
+  // 3: settings kommt leer aus buildState(), weitere Schritte sind nicht nötig.
 }
 
 function backupPath(filePath, index) {
@@ -859,6 +885,34 @@ function getApplicationFull(db, id) {
   };
 }
 
+function getSettings(db) {
+  ensureJsonDb(db);
+  return { ...normalizeSettings(db.state.settings) };
+}
+
+// Übernimmt nur bekannte Felder; leere Werte löschen eine Angabe.
+function updateSettings(db, patch = {}) {
+  ensureJsonDb(db);
+  if (!patch || typeof patch !== "object") throw new Error("Invalid settings");
+  const current = normalizeSettings(db.state.settings);
+  const next = { ...current };
+  for (const name of SETTINGS_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(patch, name)) continue;
+    const value = patch[name];
+    if (value !== null && value !== undefined && typeof value !== "string") {
+      throw new Error(`Invalid value for '${name}'`);
+    }
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    if (trimmed.length > MAX_SETTING_LENGTH) throw new Error(`'${name}' is too long`);
+    next[name] = trimmed || null;
+  }
+  const changed = SETTINGS_FIELDS.some(name => next[name] !== current[name]);
+  db.state.settings = next;
+  if (!changed) return { changes: 0 };
+  persist(db);
+  return { changes: 1 };
+}
+
 function toPositiveNumber(value) {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return 0;
@@ -904,4 +958,7 @@ module.exports = {
   updateActivity,
   deleteActivity,
   getApplicationFull,
+  SETTINGS_FIELDS,
+  getSettings,
+  updateSettings,
 };
