@@ -9,7 +9,7 @@ import { buildTimeline, formatTimelineDate, safeHttpUrl, safeMailto, safeTel } f
 export default function App() {
   const [showForm, setShowForm] = useState(false)
   const [notice, setNotice] = useState(null)
-  const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'contacts' | 'actions' | 'proof'
+  const [page, setPage] = useState('dashboard') // 'dashboard' | 'applications' | 'companies' | 'contacts' | 'actions' | 'proof'
   // Bewerbung, deren Detailseite gerade offen ist (Review Punkt 12).
   const [detailId, setDetailId] = useState(null)
   const closeDetail = React.useCallback(() => setDetailId(null), [])
@@ -29,6 +29,7 @@ export default function App() {
           <nav className="nav">
             <button className={`nav-item ${page==='dashboard'?'active':''}`} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('dashboard'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Dashboard</button>
             <button className={`nav-item ${page==='applications'?'active':''}`} onClick={async ()=>{ try { await window.api.focusWindow?.() } catch {} ; setPage('applications'); setTimeout(()=>window.dispatchEvent(new Event('hardFocusReset')),10)}}>Deine Bewerbungen</button>
+            <button className={`nav-item ${page==='companies'?'active':''}`} onClick={()=>setPage('companies')}>Firmen</button>
             <button className={`nav-item ${page==='contacts'?'active':''}`} onClick={()=>setPage('contacts')}>Kontakte</button>
             <button className={`nav-item ${page==='actions'?'active':''}`} onClick={()=>setPage('actions')}>Aktionen</button>
             <button className={`nav-item ${page==='proof'?'active':''}`} onClick={()=>setPage('proof')}>Nachweis</button>
@@ -51,6 +52,9 @@ export default function App() {
           )}
           {page === 'applications' && (
             <ApplicationsPage onBack={() => setPage('dashboard')} />
+          )}
+          {page === 'companies' && (
+            <CompaniesPage />
           )}
           {page === 'contacts' && (
             <ContactsPage />
@@ -421,7 +425,7 @@ function ApplicationsPage({ onBack }) {
       message = impact ? impact.message : null
     } catch {
       // Counts unavailable: still warn that dependent records go with it.
-      message = 'Zugehörige Kontakte und Aktivitäten werden dabei ebenfalls gelöscht.'
+      message = 'Zugehörige Aktivitäten werden dabei ebenfalls gelöscht. Kontakte bleiben erhalten.'
     }
     setDeleteImpact(prev => (prev && prev.id === item.id ? { ...prev, loading: false, message } : prev))
   }
@@ -654,7 +658,7 @@ function ApplicationsPage({ onBack }) {
           <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <h2>Eintrag löschen?</h2>
             <p>Möchtest du die Bewerbung “{confirmItem.company}” wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.</p>
-            {deleteImpact?.loading && <p>Prüfe zugehörige Kontakte und Aktivitäten…</p>}
+            {deleteImpact?.loading && <p>Prüfe zugehörige Aktivitäten und Kontakte…</p>}
             {deleteImpact && !deleteImpact.loading && deleteImpact.message && (
               <p><strong>{deleteImpact.message}</strong></p>
             )}
@@ -690,6 +694,48 @@ function ApplicationsPage({ onBack }) {
   )
 }
 
+// Firmen für Auswahllisten; lädt bei jeder Datenänderung neu (Review Punkt 13).
+function useCompanies() {
+  const [companies, setCompanies] = useState([])
+  useEffect(() => {
+    let alive = true
+    const load = async () => {
+      try {
+        const rows = await window.api?.listCompanies?.()
+        if (alive) setCompanies(Array.isArray(rows) ? rows : [])
+      } catch {
+        if (alive) setCompanies([])
+      }
+    }
+    load()
+    window.addEventListener('statsChanged', load)
+    return () => { alive = false; window.removeEventListener('statsChanged', load) }
+  }, [])
+  return companies
+}
+
+// Vorschläge für das Feld "Unternehmen": vorhandene Firmen werden über den
+// Namen wiederverwendet, ein neuer Name legt eine neue Firma an.
+function CompanyDatalist({ id }) {
+  const companies = useCompanies()
+  return (
+    <datalist id={id}>
+      {companies.map(c => <option key={c.id} value={c.name} />)}
+    </datalist>
+  )
+}
+
+function formatAddress(entity, prefix = '') {
+  if (!entity) return []
+  const street = entity[`${prefix}street`]
+  const zipCity = [entity[`${prefix}zip`], entity[`${prefix}city`]].filter(Boolean).join(' ')
+  return [street, zipCity].filter(Boolean)
+}
+
+function applicationLabel(app) {
+  return `${app.company}${app.role ? ` (${app.role})` : ''}`
+}
+
 function ContactsPage() {
   const [contacts, setContacts] = useState([])
   const [applications, setApplications] = useState([])
@@ -699,6 +745,7 @@ function ContactsPage() {
   const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
+  const openDetail = useOpenDetail()
 
   const mountedRef = React.useRef(true)
 
@@ -720,6 +767,7 @@ function ContactsPage() {
   }, [])
 
   useEffect(() => {
+    mountedRef.current = true
     load(true)
     const onStatsChanged = () => { load(false) }
     window.addEventListener('statsChanged', onStatsChanged)
@@ -729,46 +777,43 @@ function ContactsPage() {
     }
   }, [load])
 
-  const hasApplications = applications.length > 0
+  const flash = (message) => {
+    setNotice(message)
+    setTimeout(() => setNotice(null), 2500)
+  }
 
   return (
     <div>
       <header>
         <h1>Kontakte</h1>
-        <p>Verwalte Ansprechpartner zu deinen Bewerbungen.</p>
+        <p>Ansprechpersonen gehören zu einer Firma und können mit mehreren Bewerbungen verknüpft sein.</p>
         <div className="actions">
           <button
             className="btn btn-primary"
-            disabled={!hasApplications && !showForm}
             onClick={async () => {
-              if (!hasApplications && !showForm) return
               try { await window.api.focusWindow?.() } catch {}
               setEditItem(null)
               setShowForm(v => !v)
               setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
             }}
-          >{showForm ? 'Schliessen' : 'Kontakt hinzufuegen'}</button>
+          >{showForm ? 'Schließen' : 'Kontakt hinzufügen'}</button>
         </div>
-        {!hasApplications && (
-          <p className="notice" style={{ marginTop: 12 }}>Lege zuerst eine Bewerbung an, um Kontakte zu erfassen.</p>
-        )}
       </header>
       {notice && <p className="notice">{notice}</p>}
       {showForm && (
         <div className="panel" style={{ marginBottom: 16 }}>
-          <AddContactForm
+          <ContactForm
             applications={applications}
-            onCreated={async () => {
+            onCancel={() => setShowForm(false)}
+            onSaved={async () => {
               setShowForm(false)
-              setNotice('Kontakt gespeichert')
-              setTimeout(() => setNotice(null), 2500)
-              await load(false)
+              flash('Kontakt gespeichert')
               try { window.dispatchEvent(new Event('statsChanged')) } catch {}
             }}
           />
         </div>
       )}
-      {loading && <p>Laedt...</p>}
+      {loading && <p>Lädt…</p>}
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         contacts.length === 0 ? (
@@ -779,51 +824,363 @@ function ContactsPage() {
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>Unternehmen</th>
+                  <th>Firma</th>
+                  <th>Bewerbungen</th>
                   <th>Position</th>
-                  <th>Email</th>
+                  <th>E-Mail</th>
                   <th>Telefon</th>
                   <th>LinkedIn</th>
-                  <th>Erstellt</th>
                   <th>Aktionen</th>
                 </tr>
               </thead>
               <tbody>
-                {contacts.map(c => {
-                  const companyLabel = c.application_company
-                    ? (c.application_role ? `${c.application_company} (${c.application_role})` : c.application_company)
-                    : '-'
+                {contacts.map(c => (
+                  <tr key={c.id}>
+                    <td>{c.name}</td>
+                    <td>{c.company_name || '–'}</td>
+                    <td>
+                      {(c.applications || []).length === 0 ? '–' : (
+                        <div className="link-list">
+                          {c.applications.map(app => (
+                            <button key={app.id} type="button" className="link link-button" onClick={() => openDetail(app.id)}>
+                              {applicationLabel(app)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td>{c.title || ''}</td>
+                    <td><ContactMail value={c.email} /></td>
+                    <td><ContactPhone value={c.phone} /></td>
+                    <td>{c.linkedin ? <ExternalLink value={c.linkedin} label="Profil" /> : ''}</td>
+                    <td>
+                      <div className="actions">
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            setShowForm(false)
+                            setEditItem(c)
+                            setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
+                          }}
+                        >Bearbeiten</button>
+                        <button className="btn btn-danger" onClick={() => setConfirmItem(c)}>Löschen</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      )}
+      {editItem && (
+        <div className="panel" style={{ marginTop: 16 }}>
+          <ContactForm
+            applications={applications}
+            item={editItem}
+            onCancel={() => setEditItem(null)}
+            onSaved={async () => {
+              setEditItem(null)
+              flash('Kontakt aktualisiert')
+              try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+            }}
+          />
+        </div>
+      )}
+      {confirmItem && (
+        <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <h2>Kontakt löschen?</h2>
+            <p>
+              Möchtest du den Kontakt „{confirmItem.name}“ wirklich löschen? Er verschwindet auch aus
+              {(confirmItem.applications || []).length === 1 ? ' der verknüpften Bewerbung' : ` ${(confirmItem.applications || []).length} verknüpften Bewerbungen`}.
+              Diese Aktion kann nicht rückgängig gemacht werden.
+            </p>
+            <div className="modal-actions">
+              <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
+              <button
+                className="btn btn-danger"
+                onClick={async () => {
+                  try {
+                    await window.api.deleteContact(confirmItem.id)
+                    setConfirmItem(null)
+                    setContacts(prev => prev.filter(x => x.id !== confirmItem.id))
+                    flash('Kontakt gelöscht')
+                    try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+                    try { await window.api.focusWindow?.() } catch {}
+                    try { document.activeElement && document.activeElement.blur() } catch {}
+                  } catch (e) {
+                    setError(e?.message || String(e))
+                  }
+                }}
+              >Löschen</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function contactFormValues(item, fixedApplication) {
+  return {
+    companyId: item?.company_id ? String(item.company_id)
+      : (fixedApplication?.company_id ? String(fixedApplication.company_id) : ''),
+    applicationIds: item ? (item.application_ids || []) : (fixedApplication ? [fixedApplication.id] : []),
+    name: item?.name || '',
+    title: item?.title || '',
+    email: item?.email || '',
+    phone: item?.phone || '',
+    linkedin: item?.linkedin || '',
+  }
+}
+
+// Formular zum Anlegen (ohne item) und Bearbeiten eines Kontakts. Mit
+// fixedApplication (Detailpanel) ist die Bewerbung fest vorgegeben.
+function ContactForm({ item = null, applications = [], fixedApplication = null, onSaved, onCancel }) {
+  const companies = useCompanies()
+  const [form, setForm] = useState(() => contactFormValues(item, fixedApplication))
+  const [error, setError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const nameRef = React.useRef(null)
+  const idBase = React.useId()
+  const fid = (name) => `${idBase}-${name}`
+
+  useEffect(() => {
+    setTimeout(() => { try { nameRef.current?.focus() } catch {} }, 0)
+    const onHardFocus = () => { try { nameRef.current?.focus() } catch {} }
+    window.addEventListener('hardFocusReset', onHardFocus)
+    return () => window.removeEventListener('hardFocusReset', onHardFocus)
+  }, [])
+
+  useEffect(() => { setForm(contactFormValues(item, fixedApplication)) }, [item, fixedApplication])
+
+  function onChange(e) {
+    const { name, value } = e.target
+    setForm(prev => ({ ...prev, [name]: value }))
+  }
+
+  function toggleApplication(id) {
+    setForm(prev => ({
+      ...prev,
+      applicationIds: prev.applicationIds.includes(id)
+        ? prev.applicationIds.filter(x => x !== id)
+        : [...prev.applicationIds, id],
+    }))
+  }
+
+  // Bewerbungen der gewählten Firma zuerst, dann alphabetisch.
+  const selectedCompany = Number(form.companyId) || 0
+  const sortedApplications = applications.slice().sort((a, b) => {
+    const am = a.company_id === selectedCompany ? 0 : 1
+    const bm = b.company_id === selectedCompany ? 0 : 1
+    if (am !== bm) return am - bm
+    return applicationLabel(a).localeCompare(applicationLabel(b), 'de-DE', { sensitivity: 'base' })
+  })
+
+  async function onSubmit(e) {
+    e.preventDefault()
+    setError(null)
+    const trimmedName = form.name.trim()
+    if (!trimmedName) {
+      setError('Name ist erforderlich')
+      return
+    }
+    const trimmedLinked = form.linkedin.trim()
+    if (trimmedLinked && !safeHttpUrl(trimmedLinked)) {
+      setError('LinkedIn muss eine gültige http(s)-URL sein')
+      return
+    }
+    const payload = {
+      company_id: form.companyId ? Number(form.companyId) : null,
+      application_ids: form.applicationIds,
+      name: trimmedName,
+      title: form.title.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      linkedin: trimmedLinked,
+    }
+    try {
+      setSubmitting(true)
+      if (item) await window.api.updateContact({ id: item.id, ...payload })
+      else await window.api.createContact(payload)
+      if (!item) setForm(contactFormValues(null, fixedApplication))
+      onSaved && onSaved()
+    } catch (err) {
+      setError(err?.message || String(err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit}>
+      <div className="panel-header">
+        <h2 className="panel-title">{item ? 'Kontakt bearbeiten' : 'Neuer Kontakt'}</h2>
+        <p className="panel-subtitle">
+          {fixedApplication
+            ? `Wird mit „${applicationLabel(fixedApplication)}“ verknüpft.`
+            : 'Ordne die Person einer Firma zu und verknüpfe sie mit beliebig vielen Bewerbungen.'}
+        </p>
+      </div>
+      <div className="form-grid">
+        <div className="form-row">
+          <label htmlFor={fid('name')}>Name*:</label>
+          <input id={fid('name')} ref={nameRef} name="name" value={form.name} onChange={onChange} placeholder="z. B. Alex Doe" required />
+        </div>
+        <div className="form-row">
+          <label htmlFor={fid('companyId')}>Firma:</label>
+          <select id={fid('companyId')} name="companyId" value={form.companyId} onChange={onChange}>
+            <option value="">Ohne Firma</option>
+            {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+        <div className="form-row">
+          <label htmlFor={fid('title')}>Position:</label>
+          <input id={fid('title')} name="title" value={form.title} onChange={onChange} placeholder="z. B. Recruiter" />
+        </div>
+        <div className="form-row">
+          <label htmlFor={fid('email')}>E-Mail:</label>
+          <input id={fid('email')} type="email" name="email" value={form.email} onChange={onChange} placeholder="alex@example.com" />
+        </div>
+        <div className="form-row">
+          <label htmlFor={fid('phone')}>Telefon:</label>
+          <input id={fid('phone')} type="tel" name="phone" value={form.phone} onChange={onChange} placeholder="+49 ..." />
+        </div>
+        <div className="form-row">
+          <label htmlFor={fid('linkedin')}>LinkedIn:</label>
+          <input id={fid('linkedin')} name="linkedin" value={form.linkedin} onChange={onChange} placeholder="https://www.linkedin.com/in/..." />
+        </div>
+        {!fixedApplication && (
+          <fieldset className="form-row full checkbox-list">
+            <legend>Bewerbungen</legend>
+            {sortedApplications.length === 0 ? (
+              <p className="panel-subtitle">Noch keine Bewerbungen vorhanden.</p>
+            ) : sortedApplications.map(app => (
+              <label key={app.id} htmlFor={fid(`app-${app.id}`)}>
+                <input
+                  id={fid(`app-${app.id}`)}
+                  type="checkbox"
+                  checked={form.applicationIds.includes(app.id)}
+                  onChange={() => toggleApplication(app.id)}
+                />
+                {applicationLabel(app)}
+              </label>
+            ))}
+          </fieldset>
+        )}
+      </div>
+      <div className="form-actions">
+        {error && <div className="form-error">{error}</div>}
+        {onCancel && <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={submitting}>Abbrechen</button>}
+        <button className="btn btn-primary" type="submit" disabled={submitting}>
+          {submitting ? 'Speichert…' : 'Kontakt speichern'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+// --- Firmen (Review Punkt 13) ------------------------------------------------
+
+function CompaniesPage() {
+  const [companies, setCompanies] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [notice, setNotice] = useState(null)
+  const [showForm, setShowForm] = useState(false)
+  const [editItem, setEditItem] = useState(null)
+  const [confirmItem, setConfirmItem] = useState(null)
+  const [deleteError, setDeleteError] = useState(null)
+
+  const load = React.useCallback(async () => {
+    try {
+      const rows = await window.api?.listCompanies?.()
+      setCompanies(Array.isArray(rows) ? rows : [])
+      setError(null)
+    } catch (err) {
+      setError(err?.message || String(err))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    load()
+    window.addEventListener('statsChanged', load)
+    return () => window.removeEventListener('statsChanged', load)
+  }, [load])
+
+  const flash = (message) => {
+    setNotice(message)
+    setTimeout(() => setNotice(null), 2500)
+  }
+  const changed = (message) => {
+    flash(message)
+    try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+  }
+
+  return (
+    <div>
+      <header>
+        <h1>Firmen</h1>
+        <p>Arbeitgeber mit Anschrift. Bewerbungen und Kontakte verweisen auf ihre Firma; neue Firmen entstehen auch beim Anlegen einer Bewerbung.</p>
+        <div className="actions">
+          <button
+            className="btn btn-primary"
+            onClick={() => { setEditItem(null); setShowForm(v => !v) }}
+          >{showForm ? 'Schließen' : 'Firma hinzufügen'}</button>
+        </div>
+      </header>
+      {notice && <p className="notice">{notice}</p>}
+      {showForm && (
+        <div className="panel" style={{ marginBottom: 16 }}>
+          <CompanyForm
+            onCancel={() => setShowForm(false)}
+            onSaved={() => { setShowForm(false); changed('Firma gespeichert') }}
+          />
+        </div>
+      )}
+      {loading && <p>Lädt…</p>}
+      {error && <p style={{ color: 'crimson' }}>{error}</p>}
+      {!loading && !error && (
+        companies.length === 0 ? (
+          <p>Noch keine Firmen. Lege eine Bewerbung oder eine Firma an.</p>
+        ) : (
+          <div className="panel">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Firma</th>
+                  <th>Anschrift</th>
+                  <th>Website</th>
+                  <th>Bewerbungen</th>
+                  <th>Kontakte</th>
+                  <th>Aktionen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {companies.map(c => {
+                  const address = formatAddress(c)
                   return (
                     <tr key={c.id}>
                       <td>{c.name}</td>
-                      <td>{companyLabel}</td>
-                      <td>{c.title || ''}</td>
+                      <td>{address.length ? address.map((line, i) => <div key={i}>{line}</div>) : '–'}</td>
+                      <td>{c.website ? <ExternalLink value={c.website} label="Website" /> : '–'}</td>
                       <td>
-                        {c.email ? (
-                          <a className="link" href={`mailto:${c.email}`}>{c.email}</a>
-                        ) : ''}
+                        {c.application_count}
+                        {c.last_applied_at ? <span className="panel-subtitle"> · zuletzt {formatDay(c.last_applied_at)}</span> : null}
                       </td>
-                      <td>{c.phone || ''}</td>
-                      <td>
-                        {c.linkedin ? (
-                          <a className="link" href={c.linkedin} target="_blank" rel="noreferrer">Profil</a>
-                        ) : ''}
-                      </td>
-                      <td>{c.created_at ? new Date(c.created_at).toLocaleString() : ''}</td>
+                      <td>{c.contact_count}</td>
                       <td>
                         <div className="actions">
-                          <button
-                            className="btn"
-                            onClick={() => {
-                              setShowForm(false)
-                              setEditItem(c)
-                              setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
-                            }}
-                          >Bearbeiten</button>
+                          <button className="btn" onClick={() => { setShowForm(false); setEditItem(c) }}>Bearbeiten</button>
                           <button
                             className="btn btn-danger"
-                            onClick={() => setConfirmItem(c)}
-                          >Loeschen</button>
+                            disabled={c.application_count > 0}
+                            title={c.application_count > 0 ? 'Firmen mit Bewerbungen können nicht gelöscht werden' : undefined}
+                            onClick={() => { setDeleteError(null); setConfirmItem(c) }}
+                          >Löschen</button>
                         </div>
                       </td>
                     </tr>
@@ -836,45 +1193,38 @@ function ContactsPage() {
       )}
       {editItem && (
         <div className="panel" style={{ marginTop: 16 }}>
-          <EditContactForm
-            applications={applications}
+          <CompanyForm
             item={editItem}
             onCancel={() => setEditItem(null)}
-            onSaved={async () => {
-              setEditItem(null)
-              setNotice('Kontakt aktualisiert')
-              setTimeout(() => setNotice(null), 2500)
-              await load(false)
-              try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-            }}
+            onSaved={() => { setEditItem(null); changed('Firma aktualisiert') }}
           />
         </div>
       )}
       {confirmItem && (
         <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h2>Kontakt loeschen?</h2>
-            <p>Moechtest du den Kontakt "{confirmItem.name}" wirklich loeschen? Diese Aktion kann nicht rueckgaengig gemacht werden.</p>
+            <h2>Firma löschen?</h2>
+            <p>
+              Möchtest du die Firma „{confirmItem.name}“ wirklich löschen?
+              {confirmItem.contact_count > 0
+                ? ` ${confirmItem.contact_count === 1 ? 'Der Kontakt bleibt' : `Die ${confirmItem.contact_count} Kontakte bleiben`} ohne Firma erhalten.`
+                : ''}
+            </p>
+            {deleteError && <p className="form-error">{deleteError}</p>}
             <div className="modal-actions">
               <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
               <button
                 className="btn btn-danger"
                 onClick={async () => {
                   try {
-                    await window.api.deleteContact(confirmItem.id)
+                    await window.api.deleteCompany(confirmItem.id)
                     setConfirmItem(null)
-                    setContacts(prev => prev.filter(x => x.id !== confirmItem.id))
-                    setNotice('Kontakt geloescht')
-                    setTimeout(() => setNotice(null), 2000)
-                    try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-                    await load(false)
-                    try { await window.api.focusWindow?.() } catch {}
-                    try { document.activeElement && document.activeElement.blur() } catch {}
+                    changed('Firma gelöscht')
                   } catch (e) {
-                    setError(e?.message || String(e))
+                    setDeleteError(e?.message || String(e))
                   }
                 }}
-              >Loeschen</button>
+              >Löschen</button>
             </div>
           </div>
         </div>
@@ -883,213 +1233,24 @@ function ContactsPage() {
   )
 }
 
-function AddContactForm({ applications, onCreated }) {
-  const [form, setForm] = useState({
-    applicationId: applications.length ? String(applications[0].id) : '',
-    name: '',
-    title: '',
-    email: '',
-    phone: '',
-    linkedin: '',
-  })
-  const [error, setError] = useState(null)
-  const [submitting, setSubmitting] = useState(false)
-  const nameRef = React.useRef(null)
+const COMPANY_FORM_FIELDS = ['name', 'street', 'zip', 'city', 'website', 'notes']
 
-  function isValidHttpUrl(u) {
-    if (!u) return false
-    try {
-      const parsed = new URL(u)
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-    } catch { return false }
-  }
-
-  useEffect(() => {
-    setTimeout(() => { try { nameRef.current?.focus() } catch {} }, 0)
-    const onHardFocus = () => { try { nameRef.current?.focus() } catch {} }
-    window.addEventListener('hardFocusReset', onHardFocus)
-    return () => window.removeEventListener('hardFocusReset', onHardFocus)
-  }, [])
-
-  useEffect(() => {
-    if (!applications.length) return
-    setForm(prev => {
-      if (prev.applicationId) return prev
-      return { ...prev, applicationId: String(applications[0].id) }
-    })
-  }, [applications])
-
-  function onChange(e) {
-    const { name, value } = e.target
-    setForm(prev => ({ ...prev, [name]: value }))
-  }
-
-  async function onSubmit(e) {
-    e.preventDefault()
-    setError(null)
-    if (!applications.length) {
-      setError('Bitte zuerst eine Bewerbung anlegen')
-      return
-    }
-    if (!form.applicationId) {
-      setError('Bitte eine Bewerbung auswaehlen')
-      return
-    }
-    const trimmedName = form.name.trim()
-    if (!trimmedName) {
-      setError('Name ist erforderlich')
-      return
-    }
-    const trimmedLinked = form.linkedin.trim()
-    if (trimmedLinked && !isValidHttpUrl(trimmedLinked)) {
-      setError('LinkedIn muss eine gueltige URL sein')
-      return
-    }
-    try {
-      setSubmitting(true)
-      await window.api.createContact({
-        applicationId: Number(form.applicationId),
-        name: trimmedName,
-        title: form.title.trim() || undefined,
-        email: form.email.trim() || undefined,
-        phone: form.phone.trim() || undefined,
-        linkedin: trimmedLinked || undefined,
-      })
-      setForm(prev => ({
-        ...prev,
-        name: '',
-        title: '',
-        email: '',
-        phone: '',
-        linkedin: '',
-      }))
-      onCreated && onCreated()
-    } catch (err) {
-      setError(err?.message || String(err))
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  return (
-    <form onSubmit={onSubmit}>
-      <div className="panel-header">
-        <h2 className="panel-title">Neuer Kontakt</h2>
-        <p className="panel-subtitle">Lege eine Ansprechperson fuer eine Bewerbung an.</p>
-      </div>
-      <div className="form-grid">
-        <div className="form-row full">
-          <label>Bewerbung*:</label>
-          <select
-            name="applicationId"
-            value={form.applicationId}
-            onChange={onChange}
-            disabled={!applications.length}
-            required
-          >
-            <option value="">Bitte auswaehlen</option>
-            {applications.map(app => (
-              <option key={app.id} value={app.id}>{app.company}{app.role ? ` (${app.role})` : ''}</option>
-            ))}
-          </select>
-        </div>
-        <div className="form-row">
-          <label>Name*:</label>
-          <input
-            ref={nameRef}
-            name="name"
-            value={form.name}
-            onChange={onChange}
-            placeholder="z. B. Alex Doe"
-            required
-          />
-        </div>
-        <div className="form-row">
-          <label>Position:</label>
-          <input
-            name="title"
-            value={form.title}
-            onChange={onChange}
-            placeholder="z. B. Recruiter"
-          />
-        </div>
-        <div className="form-row">
-          <label>Email:</label>
-          <input
-            type="email"
-            name="email"
-            value={form.email}
-            onChange={onChange}
-            placeholder="alex@example.com"
-          />
-        </div>
-        <div className="form-row">
-          <label>Telefon:</label>
-          <input
-            name="phone"
-            value={form.phone}
-            onChange={onChange}
-            placeholder="+49 ..."
-          />
-        </div>
-        <div className="form-row full">
-          <label>LinkedIn:</label>
-          <input
-            name="linkedin"
-            value={form.linkedin}
-            onChange={onChange}
-            placeholder="https://www.linkedin.com/in/..."
-          />
-        </div>
-      </div>
-      <div className="form-actions">
-        {error && <div className="form-error">{error}</div>}
-        <button className="btn btn-primary" type="submit" disabled={submitting || !applications.length}>
-          {submitting ? 'Speichert...' : 'Kontakt speichern'}
-        </button>
-      </div>
-    </form>
-  )
+function companyFormValues(item) {
+  const out = {}
+  for (const name of COMPANY_FORM_FIELDS) out[name] = item?.[name] || ''
+  return out
 }
 
-function EditContactForm({ applications, item, onCancel, onSaved }) {
-  const [form, setForm] = useState({
-    applicationId: item.application_id ? String(item.application_id) : '',
-    name: item.name || '',
-    title: item.title || '',
-    email: item.email || '',
-    phone: item.phone || '',
-    linkedin: item.linkedin || '',
-  })
+function CompanyForm({ item = null, onSaved, onCancel }) {
+  const [form, setForm] = useState(() => companyFormValues(item))
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const idBase = React.useId()
+  const fid = (name) => `${idBase}-${name}`
   const nameRef = React.useRef(null)
 
-  function isValidHttpUrl(u) {
-    if (!u) return false
-    try {
-      const parsed = new URL(u)
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-    } catch { return false }
-  }
-
-  useEffect(() => {
-    setTimeout(() => { try { nameRef.current?.focus() } catch {} }, 0)
-    const onHardFocus = () => { try { nameRef.current?.focus() } catch {} }
-    window.addEventListener('hardFocusReset', onHardFocus)
-    return () => window.removeEventListener('hardFocusReset', onHardFocus)
-  }, [])
-
-  useEffect(() => {
-    setForm({
-      applicationId: item.application_id ? String(item.application_id) : '',
-      name: item.name || '',
-      title: item.title || '',
-      email: item.email || '',
-      phone: item.phone || '',
-      linkedin: item.linkedin || '',
-    })
-  }, [item])
+  useEffect(() => { setForm(companyFormValues(item)) }, [item])
+  useEffect(() => { setTimeout(() => { try { nameRef.current?.focus() } catch {} }, 0) }, [])
 
   function onChange(e) {
     const { name, value } = e.target
@@ -1099,31 +1260,20 @@ function EditContactForm({ applications, item, onCancel, onSaved }) {
   async function onSubmit(e) {
     e.preventDefault()
     setError(null)
-    if (!form.applicationId) {
-      setError('Bitte eine Bewerbung auswaehlen')
-      return
-    }
-    const trimmedName = form.name.trim()
-    if (!trimmedName) {
+    if (!form.name.trim()) {
       setError('Name ist erforderlich')
       return
     }
-    const trimmedLinked = form.linkedin.trim()
-    if (trimmedLinked && !isValidHttpUrl(trimmedLinked)) {
-      setError('LinkedIn muss eine gueltige URL sein')
+    if (form.website.trim() && !safeHttpUrl(form.website.trim())) {
+      setError('Website muss eine gültige http(s)-URL sein')
       return
     }
+    const payload = {}
+    for (const name of COMPANY_FORM_FIELDS) payload[name] = form[name].trim()
     try {
       setSubmitting(true)
-      await window.api.updateContact({
-        id: item.id,
-        applicationId: Number(form.applicationId),
-        name: trimmedName,
-        title: form.title.trim() || undefined,
-        email: form.email.trim() || undefined,
-        phone: form.phone.trim() || undefined,
-        linkedin: trimmedLinked || undefined,
-      })
+      if (item) await window.api.updateCompany({ id: item.id, ...payload })
+      else await window.api.createCompany(payload)
       onSaved && onSaved()
     } catch (err) {
       setError(err?.message || String(err))
@@ -1132,82 +1282,128 @@ function EditContactForm({ applications, item, onCancel, onSaved }) {
     }
   }
 
+  const text = (name, label, opts = {}) => (
+    <div className={`form-row${opts.full ? ' full' : ''}`}>
+      <label htmlFor={fid(name)}>{label}:</label>
+      <input id={fid(name)} ref={name === 'name' ? nameRef : undefined} name={name} value={form[name]} onChange={onChange} placeholder={opts.placeholder} required={opts.required} />
+    </div>
+  )
+
   return (
     <form onSubmit={onSubmit}>
       <div className="panel-header">
-        <h2 className="panel-title">Kontakt bearbeiten</h2>
-        <p className="panel-subtitle">Aktualisiere die Daten der Kontaktperson.</p>
+        <h2 className="panel-title">{item ? 'Firma bearbeiten' : 'Neue Firma'}</h2>
+        <p className="panel-subtitle">
+          {item ? 'Ein neuer Name gilt auch für alle Bewerbungen dieser Firma.' : 'Die Anschrift wird für den Nachweis verwendet, wenn eine Bewerbung keine eigene hat.'}
+        </p>
       </div>
       <div className="form-grid">
+        {text('name', 'Name*', { required: true, placeholder: 'z. B. Muster GmbH' })}
+        {text('website', 'Website', { placeholder: 'https://…' })}
+        {text('street', 'Straße und Hausnummer', { full: true })}
+        {text('zip', 'PLZ')}
+        {text('city', 'Ort')}
         <div className="form-row full">
-          <label>Bewerbung*:</label>
-          <select
-            name="applicationId"
-            value={form.applicationId}
-            onChange={onChange}
-            required
-          >
-            <option value="">Bitte auswaehlen</option>
-            {applications.map(app => (
-              <option key={app.id} value={app.id}>{app.company}{app.role ? ` (${app.role})` : ''}</option>
-            ))}
-          </select>
-        </div>
-        <div className="form-row">
-          <label>Name*:</label>
-          <input
-            ref={nameRef}
-            name="name"
-            value={form.name}
-            onChange={onChange}
-            required
-          />
-        </div>
-        <div className="form-row">
-          <label>Position:</label>
-          <input
-            name="title"
-            value={form.title}
-            onChange={onChange}
-          />
-        </div>
-        <div className="form-row">
-          <label>Email:</label>
-          <input
-            type="email"
-            name="email"
-            value={form.email}
-            onChange={onChange}
-          />
-        </div>
-        <div className="form-row">
-          <label>Telefon:</label>
-          <input
-            name="phone"
-            value={form.phone}
-            onChange={onChange}
-          />
-        </div>
-        <div className="form-row full">
-          <label>LinkedIn:</label>
-          <input
-            name="linkedin"
-            value={form.linkedin}
-            onChange={onChange}
-            placeholder="https://www.linkedin.com/in/..."
-          />
+          <label htmlFor={fid('notes')}>Notizen:</label>
+          <textarea id={fid('notes')} name="notes" value={form.notes} onChange={onChange} rows={3} />
         </div>
       </div>
       <div className="form-actions">
         {error && <div className="form-error">{error}</div>}
-        <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={submitting}>Abbrechen</button>
+        {onCancel && <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={submitting}>Abbrechen</button>}
         <button className="btn btn-primary" type="submit" disabled={submitting}>
-          {submitting ? 'Speichert...' : 'Kontakt speichern'}
+          {submitting ? 'Speichert…' : 'Firma speichern'}
         </button>
       </div>
     </form>
   )
 }
+
+// Verknüpft einen vorhandenen Kontakt mit einer Bewerbung (Detailpanel).
+// Kontakte derselben Firma stehen oben.
+function LinkContactForm({ application, linkedIds, onLinked, onCancel }) {
+  const [contacts, setContacts] = useState(null)
+  const [selected, setSelected] = useState('')
+  const [error, setError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const selectId = React.useId()
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const rows = await window.api?.listContacts?.()
+        if (alive) setContacts(Array.isArray(rows) ? rows : [])
+      } catch (err) {
+        if (alive) setError(err?.message || String(err))
+      }
+    })()
+    return () => { alive = false }
+  }, [])
+
+  const candidates = (contacts || []).filter(c => !linkedIds.includes(c.id))
+  const sameCompany = candidates.filter(c => c.company_id && c.company_id === application.company_id)
+  const others = candidates.filter(c => !(c.company_id && c.company_id === application.company_id))
+  const optionLabel = (c) => `${c.name}${c.company_name ? ` (${c.company_name})` : ''}`
+
+  async function onSubmit(e) {
+    e.preventDefault()
+    setError(null)
+    const contact = candidates.find(c => String(c.id) === selected)
+    if (!contact) {
+      setError('Bitte einen Kontakt auswählen')
+      return
+    }
+    try {
+      setSubmitting(true)
+      await window.api.linkContact(contact.id, application.id)
+      onLinked && onLinked(contact.name)
+    } catch (err) {
+      setError(err?.message || String(err))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit}>
+      <div className="panel-header">
+        <h2 className="panel-title">Vorhandenen Kontakt verknüpfen</h2>
+        <p className="panel-subtitle">Zum Beispiel eine Recruiterin, die mehrere Stellen betreut.</p>
+      </div>
+      {contacts === null && !error && <p>Lädt…</p>}
+      {contacts !== null && candidates.length === 0 && <p className="panel-subtitle">Es gibt keine weiteren Kontakte.</p>}
+      {candidates.length > 0 && (
+        <div className="form-grid">
+          <div className="form-row full">
+            <label htmlFor={selectId}>Kontakt:</label>
+            <select id={selectId} value={selected} onChange={e => setSelected(e.target.value)} autoFocus>
+              <option value="">Bitte auswählen</option>
+              {sameCompany.length > 0 && (
+                <optgroup label={`Bei ${application.company}`}>
+                  {sameCompany.map(c => <option key={c.id} value={c.id}>{optionLabel(c)}</option>)}
+                </optgroup>
+              )}
+              {others.length > 0 && (
+                <optgroup label="Weitere Kontakte">
+                  {others.map(c => <option key={c.id} value={c.id}>{optionLabel(c)}</option>)}
+                </optgroup>
+              )}
+            </select>
+          </div>
+        </div>
+      )}
+      <div className="form-actions">
+        {error && <div className="form-error">{error}</div>}
+        <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={submitting}>Abbrechen</button>
+        <button className="btn btn-primary" type="submit" disabled={submitting || candidates.length === 0}>
+          {submitting ? 'Verknüpft…' : 'Verknüpfen'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 function toDateTimeLocalValue(value) {
   if (!value) return '';
   const parsed = new Date(value);
@@ -1969,6 +2165,7 @@ function ApplicationExtraFields({ form, onChange, options, idPrefix, showArchive
       {date('follow_up_at', 'Nachfassen am')}
 
       <h3 className="form-section-title">Arbeitgeber und Stelle</h3>
+      <p className="form-row full panel-subtitle">Die Anschrift nur eintragen, wenn sie von der Anschrift der Firma abweicht (z. B. Niederlassung). Sonst gilt die Firmenanschrift von der Seite „Firmen“.</p>
       {text('employer_street', 'Straße und Hausnummer', { full: true })}
       {text('employer_zip', 'PLZ')}
       {text('employer_city', 'Ort')}
@@ -2073,7 +2270,8 @@ function AddApplicationForm({ onCreated, tagOptions = [] }) {
       <div className="form-grid">
         <div className="form-row">
           <label>Unternehmen*:</label>
-          <input ref={companyRef} placeholder="z. B. OpenAI" name="company" value={form.company} onChange={onChange} required />
+          <input ref={companyRef} placeholder="z. B. OpenAI" name="company" value={form.company} onChange={onChange} list="company-options-new" autoComplete="off" required />
+          <CompanyDatalist id="company-options-new" />
         </div>
         <div className="form-row">
           <label>Rolle*:</label>
@@ -2188,7 +2386,8 @@ function EditApplicationForm({ item, onCancel, onSaved, tagOptions = [] }) {
       <div className="form-grid">
         <div className="form-row">
           <label>Unternehmen*:</label>
-          <input ref={companyRef} name="company" value={form.company} onChange={onChange} required />
+          <input ref={companyRef} name="company" value={form.company} onChange={onChange} list="company-options-edit" autoComplete="off" required />
+          <CompanyDatalist id="company-options-edit" />
         </div>
         <div className="form-row">
           <label>Rolle*:</label>
@@ -2342,6 +2541,9 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
   const label = (list, value) => (list.find(o => o.value === value) || {}).label || value || ''
   const timeline = data ? buildTimeline(data, { statusLabel }) : []
   const contacts = Array.isArray(data?.contacts) ? data.contacts : []
+  const company = data?.company || null
+  const otherApplications = Array.isArray(data?.other_applications) ? data.other_applications : []
+  const openDetail = useOpenDetail()
   const tags = (Array.isArray(data?.tags) ? data.tags : []).map(t => t?.name).filter(Boolean)
 
   const saved = (message) => {
@@ -2352,7 +2554,18 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
     try { window.dispatchEvent(new Event('statsChanged')) } catch {}
   }
 
-  const address = a ? [a.employer_street, [a.employer_zip, a.employer_city].filter(Boolean).join(' ')].filter(Boolean) : []
+  // Eigene (abweichende) Anschrift der Bewerbung, sonst die der Firma.
+  const ownAddress = formatAddress(a, 'employer_')
+  const address = ownAddress.length ? ownAddress : formatAddress(company)
+
+  async function unlinkContact(contact) {
+    try {
+      await window.api.unlinkContact(contact.id, a.id)
+      saved(`Verknüpfung mit ${contact.name} gelöst`)
+    } catch (err) {
+      setError(err?.message || String(err))
+    }
+  }
   const vv = a?.placement_proposal
     ? ['Ja', a.vv_number ? `Nr. ${a.vv_number}` : '', a.vv_response_due ? `Rückmeldung bis ${formatDay(a.vv_response_due)}` : ''].filter(Boolean).join(', ')
     : 'Nein'
@@ -2396,6 +2609,9 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
               <button type="button" className={`btn ${form === 'contact' ? 'btn-primary' : ''}`} aria-expanded={form === 'contact'} onClick={() => setForm(f => (f === 'contact' ? null : 'contact'))}>
                 Kontakt hinzufügen
               </button>
+              <button type="button" className={`btn ${form === 'link' ? 'btn-primary' : ''}`} aria-expanded={form === 'link'} onClick={() => setForm(f => (f === 'link' ? null : 'link'))}>
+                Vorhandenen Kontakt verknüpfen
+              </button>
             </div>
             {notice && <p className="notice">{notice}</p>}
             {/* Die Formulare bekommen nur diese Bewerbung zur Auswahl, sie ist damit vorausgewählt. */}
@@ -2406,7 +2622,12 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
             )}
             {form === 'contact' && (
               <div className="panel detail-form">
-                <AddContactForm applications={[a]} onCreated={() => saved('Kontakt gespeichert')} />
+                <ContactForm fixedApplication={a} onCancel={() => setForm(null)} onSaved={() => saved('Kontakt gespeichert')} />
+              </div>
+            )}
+            {form === 'link' && (
+              <div className="panel detail-form">
+                <LinkContactForm application={a} linkedIds={contacts.map(c => c.id)} onCancel={() => setForm(null)} onLinked={(name) => saved(`${name} verknüpft`)} />
               </div>
             )}
 
@@ -2422,19 +2643,61 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
               ) : (
                 <ul className="detail-contacts">
                   {contacts.map(c => {
-                    const mail = safeMailto(c.email)
-                    const tel = safeTel(c.phone)
+                    const otherCount = (c.application_ids || []).filter(id => id !== a.id).length
                     return (
                       <li key={c.id} className="detail-contact">
-                        <div className="detail-contact-name">{c.name}{c.title ? <span className="panel-subtitle"> · {c.title}</span> : null}</div>
+                        <div className="detail-contact-head">
+                          <div className="detail-contact-name">
+                            {c.name}{c.title ? <span className="panel-subtitle"> · {c.title}</span> : null}
+                            {c.company_id && c.company_id !== a.company_id && c.company_name ? <span className="panel-subtitle"> · {c.company_name}</span> : null}
+                          </div>
+                          <button type="button" className="btn btn-ghost btn-small" onClick={() => unlinkContact(c)} aria-label={`Verknüpfung mit ${c.name} lösen`}>Lösen</button>
+                        </div>
                         <div className="detail-contact-links">
-                          {c.email && (mail ? <a className="link" href={mail}>{c.email}</a> : <span>{c.email}</span>)}
-                          {c.phone && (tel ? <a className="link" href={tel}>{c.phone}</a> : <span>{c.phone}</span>)}
+                          <ContactMail value={c.email} />
+                          <ContactPhone value={c.phone} />
                           {c.linkedin && <ExternalLink value={c.linkedin} label="LinkedIn" />}
                         </div>
+                        {otherCount > 0 && (
+                          <div className="panel-subtitle">Auch verknüpft mit {otherCount === 1 ? 'einer weiteren Bewerbung' : `${otherCount} weiteren Bewerbungen`}.</div>
+                        )}
                       </li>
                     )
                   })}
+                </ul>
+              )}
+            </section>
+
+            <section className="detail-section">
+              <h3 className="detail-section-title">Firma</h3>
+              {company ? (
+                <div className="detail-grid">
+                  <DetailField label="Name">{company.name}</DetailField>
+                  <DetailField label="Website">{company.website ? <ExternalLink value={company.website} label="Website öffnen" /> : null}</DetailField>
+                  <DetailField label="Anschrift der Firma">
+                    {formatAddress(company).length ? formatAddress(company).map((line, i) => <div key={i}>{line}</div>) : null}
+                  </DetailField>
+                  {company.notes && <DetailField label="Notizen zur Firma" full><div className="prewrap">{company.notes}</div></DetailField>}
+                </div>
+              ) : <p className="panel-subtitle">Keine Firma zugeordnet.</p>}
+              <h4 className="detail-subtitle">Weitere Bewerbungen bei dieser Firma</h4>
+              {otherApplications.length === 0 ? (
+                <p className="panel-subtitle">Keine weiteren Bewerbungen.</p>
+              ) : (
+                <ul className="detail-related">
+                  {otherApplications.map(o => (
+                    <li key={o.id}>
+                      <button type="button" className="link link-button" onClick={() => openDetail(o.id)}>
+                        {o.role || 'Ohne Rolle'}
+                      </button>
+                      <span className="panel-subtitle">
+                        {' · '}{statusLabel(o.status)}
+                        {o.applied_at ? ` · beworben am ${formatDay(o.applied_at)}` : ''}
+                        {o.result ? ` · ${label(fieldOptions.results, o.result)}` : ''}
+                        {o.archived ? ' · archiviert' : ''}
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               )}
             </section>
@@ -2447,7 +2710,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
                 <DetailField label="Fundstelle">{a.source}</DetailField>
                 <DetailField label="Kennziffer">{a.reference_number}</DetailField>
                 <DetailField label="Vermittlungsvorschlag">{vv}</DetailField>
-                <DetailField label="Anschrift Arbeitgeber">
+                <DetailField label={ownAddress.length ? 'Anschrift Arbeitgeber (abweichend)' : 'Anschrift Arbeitgeber'}>
                   {address.length ? address.map((line, i) => <div key={i}>{line}</div>) : null}
                 </DetailField>
                 <DetailField label="Standort">{[a.location, label(fieldOptions.workModes, a.work_mode)].filter(Boolean).join(', ')}</DetailField>
@@ -2466,4 +2729,17 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
       </aside>
     </div>
   )
+}
+
+// Kontaktlinks nur aus geprüften Werten (safeMailto, safeTel).
+function ContactPhone({ value }) {
+  if (!value) return null
+  const tel = safeTel(value)
+  return tel ? <a className="link" href={tel}>{value}</a> : <span>{value}</span>
+}
+
+function ContactMail({ value }) {
+  if (!value) return null
+  const mail = safeMailto(value)
+  return mail ? <a className="link" href={mail}>{value}</a> : <span>{value}</span>
 }

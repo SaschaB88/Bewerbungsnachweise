@@ -38,7 +38,22 @@ function safeExternalUrl(value) {
   return parsed.href;
 }
 
+// mailto:- und tel:-Links aus der Oberfläche (Kontakte, Review Punkt 13) gibt
+// der Main-Prozess an das System weiter. Erlaubt sind nur eine schlichte
+// E-Mail-Adresse bzw. eine Telefonnummer aus Ziffern und optionalem "+",
+// ohne Parameter, damit kein Link fremde Aktionen auslöst.
+function safeContactLink(value) {
+  if (typeof value !== "string") return null;
+  const v = value.trim();
+  const mail = /^mailto:([^\s@?&#/:]+@[^\s@?&#/:]+\.[^\s@?&#/:]+)$/i.exec(v);
+  if (mail) return `mailto:${mail[1]}`;
+  const tel = /^tel:(\+?[0-9]{3,20})$/i.exec(v);
+  if (tel) return `tel:${tel[1]}`;
+  return null;
+}
+
 module.exports = {
   escapeHtml,
   safeExternalUrl,
+  safeContactLink,
 };

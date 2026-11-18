@@ -271,6 +271,17 @@ button, input, select, textarea, a { pointer-events: auto; }
 .detail-contacts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .detail-contact { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: rgba(255,255,255,0.02); }
 .detail-contact-name { font-weight: 600; }
+.detail-contact-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.detail-subtitle { margin: 14px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.detail-related { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+/* Firmen und Kontakte (Review Punkt 13) */
+.link-button { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-align: left; }
+.link-list { display: flex; flex-direction: column; gap: 2px; }
+.checkbox-list { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.checkbox-list legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
+.checkbox-list label { display: inline-flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
+.checkbox-list input { width: auto; }
 .detail-contact-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
 .tag-static { cursor: default; }
 .prewrap { white-space: pre-wrap; }

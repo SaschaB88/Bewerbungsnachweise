@@ -66,7 +66,7 @@ test("updateApplication updates fields and enforces rules", () => {
   expectThrow(() => updateApplication(db, app.id, { url: "ftp://example.com" }), /Invalid URL/);
 });
 
-test("deleteApplication cascades to contacts and activities", () => {
+test("deleteApplication removes activities but keeps contacts", () => {
   const db = makeDb();
   const app = createApplication(db, { company: "Acme" });
   createContact(db, { applicationId: app.id, name: "Max" });
@@ -76,7 +76,8 @@ test("deleteApplication cascades to contacts and activities", () => {
   const res = deleteApplication(db, app.id);
   assert.strictEqual(res.changes, 1);
   const statsAfter = getStats(db);
-  assert.deepStrictEqual(statsAfter, { applications: 0, contacts: 0, activities: 0 });
+  assert.deepStrictEqual(statsAfter, { applications: 0, contacts: 1, activities: 0 });
+  assert.deepStrictEqual(listContacts(db)[0].application_ids, []);
 });
 
 test("contact lifecycle with validation", () => {
@@ -89,7 +90,8 @@ test("contact lifecycle with validation", () => {
   assert.ok(created.id);
   let contacts = listContacts(db);
   assert.strictEqual(contacts.length, 1);
-  assert.strictEqual(contacts[0].application_company, "Acme");
+  assert.strictEqual(contacts[0].company_name, "Acme");
+  assert.deepStrictEqual(contacts[0].application_ids, [app.id]);
   const updateRes = updateContact(db, created.id, { email: "max@foo.com" });
   assert.strictEqual(updateRes.changes, 1);
   contacts = listContacts(db);
@@ -135,7 +137,7 @@ test("getApplicationFull returns related data", () => {
   assert.strictEqual(result.activities[0].id, activity.id);
 });
 
-test("getApplicationDeleteImpact counts only the application's own contacts and activities", () => {
+test("getApplicationDeleteImpact counts linked contacts and the application's activities", () => {
   const db = makeDb();
   const app = createApplication(db, { company: "Acme" });
   const other = createApplication(db, { company: "Beta" });
@@ -148,11 +150,12 @@ test("getApplicationDeleteImpact counts only the application's own contacts and 
   assert.deepStrictEqual(getApplicationDeleteImpact(db, createApplication(db, { company: "Leer" }).id), { contacts: 0, activities: 0 });
   assert.strictEqual(getApplicationDeleteImpact(db, 9999), null);
   expectThrow(() => getApplicationDeleteImpact(db, "abc"), /Invalid id/);
-  // The announced counts match what deleteApplication actually removes, and nothing else.
+  // Activities go with the application, linked contacts stay and only lose the link.
   const before = getStats(db);
   deleteApplication(db, app.id);
   const after = getStats(db);
-  assert.strictEqual(before.contacts - after.contacts, 2);
+  assert.strictEqual(before.contacts, after.contacts);
   assert.strictEqual(before.activities - after.activities, 1);
-  assert.deepStrictEqual(listContacts(db).map(c => c.name), ["Fremd"]);
+  assert.deepStrictEqual(listContacts(db).map(c => c.name).sort(), ["Erika", "Fremd", "Max"]);
+  assert.deepStrictEqual(listContacts(db).filter(c => c.application_ids.length).map(c => c.name), ["Fremd"]);
 });

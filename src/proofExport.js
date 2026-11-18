@@ -68,15 +68,22 @@ function placementText(app) {
   return app.vv_number ? `Ja, Nr. ${app.vv_number}` : "Ja";
 }
 
+// Anschrift für den Nachweis: die an der Bewerbung eingetragene (abweichende)
+// Anschrift, sonst die der Firma (company_address aus listApplications).
+function proofAddress(app) {
+  const own = { street: app.employer_street, zip: app.employer_zip, city: app.employer_city };
+  const hasOwn = Boolean(own.street || own.zip || own.city);
+  const source = hasOwn ? own : (app.company_address || {});
+  return { street: source.street || "", zip: source.zip || "", city: source.city || "" };
+}
+
 // Eine Zeile pro Bewerbung mit lesbaren deutschen Werten.
 function buildProofRows(applications) {
   return applications.map((app, index) => ({
     number: index + 1,
     date: formatDayDe(app.applied_at),
     company: app.company || "",
-    street: app.employer_street || "",
-    zip: app.employer_zip || "",
-    city: app.employer_city || "",
+    ...proofAddress(app),
     role: app.role || "",
     referenceNumber: app.reference_number || "",
     channel: app.channel ? optionLabel(CHANNEL_OPTIONS, app.channel) : "",

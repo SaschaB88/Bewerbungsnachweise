@@ -7,12 +7,12 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require("el
 const path = require("node:path");
 const fs = require("node:fs");
 const { dashboardData, renderDashboard } = require("../src/dashboard");
-const { safeExternalUrl } = require("../src/htmlSafety");
+const { safeExternalUrl, safeContactLink } = require("../src/htmlSafety");
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { computeDashboardStats, dashboardStatsView } = require("../src/dashboardStats");
 const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, linkContactToApplication, unlinkContactFromApplication, listCompanies, createCompany, updateCompany, deleteCompany, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
 const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
 const { collectReminders, groupReminders, dueForNotification, notificationContent, buildIcs, icsFileName } = require("../src/reminders");
 
@@ -135,7 +135,7 @@ app.on("web-contents-created", (_evt, contents) => {
   });
   contents.on("will-navigate", (event, url) => {
     event.preventDefault();
-    const safe = safeExternalUrl(url) || (/^mailto:/i.test(url) ? url : null);
+    const safe = safeExternalUrl(url) || safeContactLink(url);
     if (safe) shell.openExternal(safe).catch(() => {});
   });
 });
@@ -199,6 +199,40 @@ app.whenReady().then(() => {
     if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     const res = await deleteContact(dbHandle, id);
     return res;
+  });
+
+  // Kontakt <-> Bewerbung (n:m, Review Punkt 13)
+  ipcMain.handle("link-contact", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return linkContactToApplication(dbHandle, payload && payload.contactId, payload && payload.applicationId);
+  });
+
+  ipcMain.handle("unlink-contact", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return unlinkContactFromApplication(dbHandle, payload && payload.contactId, payload && payload.applicationId);
+  });
+
+  // Firmen (Review Punkt 13)
+  ipcMain.handle("list-companies", async () => {
+    if (!dbHandle) return [];
+    return listCompanies(dbHandle);
+  });
+
+  ipcMain.handle("create-company", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return createCompany(dbHandle, payload || {});
+  });
+
+  ipcMain.handle("update-company", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    if (!payload || typeof payload.id === "undefined") throw new Error("Missing id");
+    const { id, ...patch } = payload;
+    return updateCompany(dbHandle, id, patch);
+  });
+
+  ipcMain.handle("delete-company", async (_evt, id) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return deleteCompany(dbHandle, id);
   });
 
   ipcMain.handle("list-activities", async () => {

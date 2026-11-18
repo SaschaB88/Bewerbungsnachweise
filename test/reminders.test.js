@@ -58,7 +58,7 @@ function app(overrides) {
 }
 
 test("deadline und follow_up_at sind Datumsfelder, Schema 6", t => {
-  assert.strictEqual(SCHEMA_VERSION, 6);
+  assert.ok(SCHEMA_VERSION >= 6);
   const db = openDatabase({ path: path.join(makeTempDir(t), "apptracker.json") });
   const { id } = createApplication(db, { company: "Acme", deadline: "2026-11-30", follow_up_at: "2026-11-25" });
   let row = listApplications(db).find(a => a.id === id);
@@ -72,7 +72,7 @@ test("deadline und follow_up_at sind Datumsfelder, Schema 6", t => {
   assert.strictEqual(listApplications(db).find(a => a.id === other.id).deadline, null);
 });
 
-test("Altdaten aus Schema 5 bekommen leere Fristen und werden auf 6 gehoben", t => {
+test("Altdaten aus Schema 5 bekommen leere Fristen und werden auf die aktuelle Version gehoben", t => {
   const file = path.join(makeTempDir(t), "apptracker.json");
   fs.writeFileSync(file, JSON.stringify({
     meta: { schemaVersion: 5, nextApplicationId: 2, nextContactId: 1, nextActivityId: 1, nextTagId: 1 },
@@ -83,7 +83,7 @@ test("Altdaten aus Schema 5 bekommen leere Fristen und werden auf 6 gehoben", t 
   const row = listApplications(db)[0];
   assert.strictEqual(row.deadline, null);
   assert.strictEqual(row.follow_up_at, null);
-  assert.strictEqual(db.state.meta.schemaVersion, 6);
+  assert.strictEqual(db.state.meta.schemaVersion, SCHEMA_VERSION);
 });
 
 test("daysUntil und relativeDayText", () => {

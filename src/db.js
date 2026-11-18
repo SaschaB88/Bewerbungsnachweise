@@ -30,7 +30,15 @@ const {
 //      Statushistorie status_history [{ from, to, at }] je Bewerbung
 //   6: Fristen je Bewerbung: deadline (Bewerbungsschluss) und follow_up_at
 //      (Nachfassen am)
-const SCHEMA_VERSION = 6;
+//   7: Firmen als eigene Entität (companies) mit Anschrift; Bewerbungen
+//      verweisen per company_id auf ihre Firma, Kontakte optional ebenfalls.
+//      Kontakte und Bewerbungen sind n:m verknüpft (contactApplications)
+//      statt über contacts[].application_id.
+const SCHEMA_VERSION = 7;
+
+// Textfelder einer Firma neben dem Namen.
+const COMPANY_TEXT_FIELDS = Object.freeze(["street", "zip", "city", "website", "notes"]);
+const MAX_COMPANY_TEXT_LENGTH = 2000;
 
 // Persönliche Angaben für die Kopfzeile des Nachweises (Text).
 const TEXT_SETTINGS_FIELDS = Object.freeze(["applicant_name", "customer_number", "bg_number"]);
@@ -102,10 +110,13 @@ const DEFAULT_STATE = Object.freeze({
     nextContactId: 1,
     nextActivityId: 1,
     nextTagId: 1,
+    nextCompanyId: 1,
   },
   settings: {},
+  companies: [],
   applications: [],
   contacts: [],
+  contactApplications: [],
   activities: [],
   tags: [],
   applicationTags: [],
@@ -115,8 +126,10 @@ function deepCloneState() {
   return {
     meta: { ...DEFAULT_STATE.meta },
     settings: emptySettings(),
+    companies: [],
     applications: [],
     contacts: [],
+    contactApplications: [],
     activities: [],
     tags: [],
     applicationTags: [],
@@ -159,16 +172,22 @@ function buildState(parsed) {
       nextContactId: Number(parsed.meta.nextContactId) > 0 ? Number(parsed.meta.nextContactId) : 1,
       nextActivityId: Number(parsed.meta.nextActivityId) > 0 ? Number(parsed.meta.nextActivityId) : 1,
       nextTagId: Number(parsed.meta.nextTagId) > 0 ? Number(parsed.meta.nextTagId) : 1,
+      nextCompanyId: Number(parsed.meta.nextCompanyId) > 0 ? Number(parsed.meta.nextCompanyId) : 1,
     };
   }
   state.settings = normalizeSettings(parsed.settings);
+  if (Array.isArray(parsed.companies)) state.companies = parsed.companies.map(normalizeCompanyRow).filter(Boolean);
   if (Array.isArray(parsed.applications)) state.applications = parsed.applications.map(normalizeApplicationRow).filter(Boolean);
   if (Array.isArray(parsed.contacts)) state.contacts = parsed.contacts.map(normalizeContactRow).filter(Boolean);
   if (Array.isArray(parsed.activities)) state.activities = parsed.activities.map(normalizeActivityRow).filter(Boolean);
   if (Array.isArray(parsed.tags)) state.tags = parsed.tags.map(normalizeTagRow).filter(Boolean);
   if (Array.isArray(parsed.applicationTags)) state.applicationTags = parsed.applicationTags.map(normalizeApplicationTagRow).filter(Boolean);
+  if (Array.isArray(parsed.contactApplications)) {
+    state.contactApplications = parsed.contactApplications.map(normalizeContactApplicationRow).filter(Boolean);
+  }
   ensureSequencesCoverExistingRows(state);
-  migrateState(state, fileVersion);
+  migrateState(state, fileVersion, parsed);
+  ensureCompanyIntegrity(state);
   // Eine Datei aus einer neueren App-Version behält ihre Versionsnummer, damit
   // loadState sie erkennt und nur lesend öffnet (unbekannte Felder würden beim
   // Speichern sonst verloren gehen).
@@ -182,7 +201,9 @@ function readSchemaVersion(parsed) {
 }
 
 // Hebt einen geladenen Zustand Schritt für Schritt auf SCHEMA_VERSION.
-function migrateState(state, fromVersion) {
+// parsed ist der Dateiinhalt vor der Normalisierung (für Felder, die es im
+// neuen Format nicht mehr gibt).
+function migrateState(state, fromVersion, parsed = {}) {
   if (fromVersion < 2) {
     // Bisher war created_at das einzige Datum. Für bereits abgeschickte
     // Bewerbungen ist es die beste Schätzung des Bewerbungsdatums; geplante
@@ -201,6 +222,132 @@ function migrateState(state, fromVersion) {
   // "Tage bis Antwort" verfälschen.
   // 6: deadline und follow_up_at sind für Altdaten leer
   // (normalizeApplicationFields), weitere Schritte sind nicht nötig.
+  if (fromVersion < 7) migrateToCompanies(state, parsed);
+}
+
+// Schritt 7: Firmen aus den Firmennamen der Bewerbungen bilden und die
+// bisherige 1:n-Zuordnung der Kontakte in Verknüpfungen umwandeln.
+//  - Gleiche Namen (ohne Groß-/Kleinschreibung und Leerraum) ergeben eine
+//    Firma. Der Name kommt aus der jüngsten Bewerbung, die Anschrift aus der
+//    jüngsten Bewerbung mit Anschrift.
+//  - Die Anschriftfelder der Bewerbungen bleiben unverändert erhalten.
+//  - Jeder Kontakt bekommt die Firma seiner bisherigen Bewerbung und genau
+//    eine Verknüpfung zu ihr.
+function migrateToCompanies(state, parsed) {
+  const newestFirst = state.applications.slice().sort((a, b) => {
+    if (a.created_at === b.created_at) return b.id - a.id;
+    return a.created_at < b.created_at ? 1 : -1;
+  });
+  const spellings = new Map(); // company id -> Map(Schreibweise -> Anzahl)
+  for (const app of newestFirst) {
+    const company = resolveCompanyByName(state, app.company);
+    app.company_id = company.id;
+    if (!hasCompanyAddress(company) && hasApplicationAddress(app)) {
+      company.street = app.employer_street;
+      company.zip = app.employer_zip;
+      company.city = app.employer_city;
+    }
+    const spelling = String(app.company || "").replace(/\s+/g, " ").trim();
+    if (!spelling) continue;
+    if (!spellings.has(company.id)) spellings.set(company.id, new Map());
+    const counts = spellings.get(company.id);
+    counts.set(spelling, (counts.get(spelling) || 0) + 1);
+  }
+  // Name der Firma: die häufigste Schreibweise, bei Gleichstand die der
+  // jüngsten Bewerbung (Map behält die Reihenfolge "neueste zuerst").
+  for (const company of state.companies) {
+    const counts = spellings.get(company.id);
+    if (!counts) continue;
+    let best = null;
+    for (const [spelling, count] of counts) {
+      if (!best || count > best.count) best = { spelling, count };
+    }
+    company.name = best.spelling;
+  }
+  const legacyContacts = parsed && Array.isArray(parsed.contacts) ? parsed.contacts : [];
+  const legacyAppByContact = new Map();
+  for (const raw of legacyContacts) {
+    if (!raw || typeof raw !== "object") continue;
+    const contactId = Number(raw.id);
+    const appId = Number(raw.application_id);
+    if (contactId > 0 && appId > 0) legacyAppByContact.set(contactId, appId);
+  }
+  for (const contact of state.contacts) {
+    const appId = legacyAppByContact.get(contact.id);
+    const app = appId ? state.applications.find(row => row.id === appId) : null;
+    if (!app) continue;
+    contact.company_id = app.company_id;
+    state.contactApplications.push({ contact_id: contact.id, application_id: app.id });
+  }
+}
+
+// Hält Verweise konsistent, auch bei von Hand bearbeiteten Dateien: jede
+// Bewerbung hat eine existierende Firma (der Firmenname an der Bewerbung
+// folgt der Firma), Kontakte verweisen nur auf existierende Firmen,
+// Verknüpfungen nur auf existierende Datensätze und ohne Doppelte.
+function ensureCompanyIntegrity(state) {
+  const companiesById = new Map(state.companies.map(row => [row.id, row]));
+  for (const app of state.applications) {
+    let company = app.company_id ? companiesById.get(app.company_id) : null;
+    if (!company) {
+      company = resolveCompanyByName(state, app.company);
+      companiesById.set(company.id, company);
+      app.company_id = company.id;
+    }
+    if (company.name) app.company = company.name;
+  }
+  for (const contact of state.contacts) {
+    if (contact.company_id && !companiesById.has(contact.company_id)) contact.company_id = null;
+  }
+  const contactIds = new Set(state.contacts.map(row => row.id));
+  const appIds = new Set(state.applications.map(row => row.id));
+  const seen = new Set();
+  state.contactApplications = state.contactApplications.filter(row => {
+    if (!contactIds.has(row.contact_id) || !appIds.has(row.application_id)) return false;
+    const key = `${row.contact_id}:${row.application_id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Schlüssel für den Namensvergleich: Leerraum zusammengefasst, ohne
+// Groß-/Kleinschreibung.
+function companyKey(name) {
+  return String(name || "").replace(/\s+/g, " ").trim().toLocaleLowerCase("de-DE");
+}
+
+function findCompanyByName(state, name) {
+  const key = companyKey(name);
+  if (!key) return null;
+  return state.companies.find(row => companyKey(row.name) === key) || null;
+}
+
+// Liefert die Firma mit diesem Namen und legt sie bei Bedarf an.
+function resolveCompanyByName(state, name, now = new Date().toISOString()) {
+  const existing = findCompanyByName(state, name);
+  if (existing) return existing;
+  const company = {
+    id: nextId(state, "Company"),
+    name: String(name || "").replace(/\s+/g, " ").trim() || "Unbekannte Firma",
+    street: null,
+    zip: null,
+    city: null,
+    website: null,
+    notes: null,
+    created_at: now,
+    updated_at: now,
+  };
+  state.companies.push(company);
+  return company;
+}
+
+function hasCompanyAddress(company) {
+  return Boolean(company && (company.street || company.zip || company.city));
+}
+
+function hasApplicationAddress(app) {
+  return Boolean(app && (app.employer_street || app.employer_zip || app.employer_city));
 }
 
 function backupPath(filePath, index) {
@@ -282,16 +429,32 @@ function normalizeApplicationRow(row) {
     notes: typeof row.notes === "string" && row.notes ? row.notes : null,
     ...normalizeApplicationFields(row),
     status_history: normalizeStatusHistory(row.status_history),
+    company_id: Number(row.company_id) > 0 ? Number(row.company_id) : null,
     created_at: createdAt,
     updated_at: normalizeDate(row.updated_at || createdAt),
   };
+}
+
+function normalizeCompanyRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const createdAt = normalizeDate(row.created_at);
+  const out = {
+    id: Number(row.id) > 0 ? Number(row.id) : 0,
+    name: typeof row.name === "string" ? row.name : "",
+  };
+  for (const name of COMPANY_TEXT_FIELDS) {
+    out[name] = typeof row[name] === "string" && row[name].trim() ? row[name] : null;
+  }
+  out.created_at = createdAt;
+  out.updated_at = normalizeDate(row.updated_at || createdAt);
+  return out;
 }
 
 function normalizeContactRow(row) {
   if (!row || typeof row !== "object") return null;
   return {
     id: Number(row.id) > 0 ? Number(row.id) : 0,
-    application_id: Number(row.application_id) > 0 ? Number(row.application_id) : 0,
+    company_id: Number(row.company_id) > 0 ? Number(row.company_id) : null,
     name: typeof row.name === "string" ? row.name : "",
     email: typeof row.email === "string" && row.email ? row.email : null,
     phone: typeof row.phone === "string" && row.phone ? row.phone : null,
@@ -329,6 +492,14 @@ function normalizeApplicationTagRow(row) {
   };
 }
 
+function normalizeContactApplicationRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const contactId = Number(row.contact_id);
+  const appId = Number(row.application_id);
+  if (!(contactId > 0) || !(appId > 0)) return null;
+  return { contact_id: contactId, application_id: appId };
+}
+
 function normalizeDate(value, allowNull = false) {
   if (!value && allowNull) return null;
   if (value instanceof Date) return value.toISOString();
@@ -340,7 +511,11 @@ function normalizeDate(value, allowNull = false) {
 }
 
 function ensureSequencesCoverExistingRows(state) {
-  const { applications, contacts, activities, tags } = state;
+  const { applications, contacts, activities, tags, companies } = state;
+  if (companies.length) {
+    const maxId = Math.max(...companies.map(row => row.id || 0), 0);
+    if (maxId >= state.meta.nextCompanyId) state.meta.nextCompanyId = maxId + 1;
+  }
   if (applications.length) {
     const maxId = Math.max(...applications.map(row => row.id || 0), 0);
     if (maxId >= state.meta.nextApplicationId) state.meta.nextApplicationId = maxId + 1;
@@ -500,10 +675,26 @@ function getStats(db) {
   };
 }
 
+// Firma einer Bewerbung aus company_id (Auswahl) oder company (Name). Ein
+// unbekannter Name legt die Firma an. Liefert null, wenn nichts angegeben ist.
+function companyForApplicationInput(state, input) {
+  const rawId = input.company_id ?? input.companyId;
+  if (rawId !== undefined && rawId !== null && rawId !== "") {
+    const companyId = toPositiveNumber(rawId);
+    const company = companyId ? state.companies.find(row => row.id === companyId) : null;
+    if (!company) throw new Error("Company not found");
+    return company;
+  }
+  const name = typeof input.company === "string" ? input.company.replace(/\s+/g, " ").trim() : "";
+  if (!name) return null;
+  return resolveCompanyByName(state, name);
+}
+
 function createApplication(db, input = {}) {
   ensureJsonDb(db);
-  const company = typeof input.company === "string" ? input.company.trim() : "";
-  if (!company) throw new Error("'company' is required");
+  const hasCompanyInput = (typeof input.company === "string" && input.company.trim()) ||
+    (input.company_id ?? input.companyId) != null;
+  if (!hasCompanyInput) throw new Error("'company' is required");
   const role = typeof input.role === "string" ? input.role.trim() : "";
   const status = input.status === undefined || input.status === null || input.status === ""
     ? DEFAULT_STATUS
@@ -516,12 +707,16 @@ function createApplication(db, input = {}) {
   const extra = parseApplicationFields(input, true);
   applyClosedAtDefault(extra, null, input);
   const tagNames = Object.prototype.hasOwnProperty.call(input, "tags") ? parseTagNames(input.tags) : [];
+  // Erst nach allen Prüfungen, damit eine ungültige Eingabe keine Firma anlegt.
+  const company = companyForApplicationInput(db.state, input);
+  if (!company) throw new Error("'company' is required");
   const id = nextId(db.state, "Application");
   const nowDate = new Date();
   const now = nowDate.toISOString();
   const row = {
     id,
-    company,
+    company: company.name,
+    company_id: company.id,
     role: role || null,
     status,
     url: url || null,
@@ -545,7 +740,22 @@ function listApplications(db) {
       if (a.created_at === b.created_at) return b.id - a.id;
       return new Date(b.created_at) - new Date(a.created_at);
     })
-    .map(row => ({ ...copyApplication(row), tags: tagNamesFor(db.state, row.id) }));
+    .map(row => ({
+      ...copyApplication(row),
+      tags: tagNamesFor(db.state, row.id),
+      company_address: companyAddressFor(db.state, row.company_id),
+    }));
+}
+
+// Anschrift der Firma für Anzeige und Nachweis, wenn die Bewerbung selbst
+// keine (abweichende) Anschrift hat.
+function companyAddressFor(state, companyId) {
+  const company = companyId ? state.companies.find(row => row.id === companyId) : null;
+  return {
+    street: company ? company.street : null,
+    zip: company ? company.zip : null,
+    city: company ? company.city : null,
+  };
 }
 
 // Kopie ohne gemeinsame Referenzen, damit Aufrufer den Zustand nicht
@@ -563,7 +773,8 @@ function deleteApplication(db, id) {
   if (before === db.state.applications.length) {
     return { changes: 0 };
   }
-  db.state.contacts = db.state.contacts.filter(row => row.application_id !== appId);
+  // Kontakte und Firma bleiben erhalten, nur die Verknüpfungen verschwinden.
+  db.state.contactApplications = db.state.contactApplications.filter(row => row.application_id !== appId);
   db.state.activities = db.state.activities.filter(row => row.application_id !== appId);
   db.state.applicationTags = db.state.applicationTags.filter(row => row.application_id !== appId);
   removeUnusedTags(db.state);
@@ -571,14 +782,16 @@ function deleteApplication(db, id) {
   return { changes: 1 };
 }
 
-// Counts the records that deleteApplication would remove along with the application.
+// Was deleteApplication mit der Bewerbung entfernt: activities werden
+// gelöscht, contacts sind die verknüpften Kontakte, die erhalten bleiben und
+// nur ihre Verknüpfung verlieren.
 function getApplicationDeleteImpact(db, id) {
   ensureJsonDb(db);
   const appId = Number(id);
   if (!Number.isFinite(appId) || appId <= 0) throw new Error("Invalid id");
   if (!db.state.applications.some(row => row.id === appId)) return null;
   return {
-    contacts: db.state.contacts.filter(row => row.application_id === appId).length,
+    contacts: db.state.contactApplications.filter(row => row.application_id === appId).length,
     activities: db.state.activities.filter(row => row.application_id === appId).length,
   };
 }
@@ -590,11 +803,22 @@ function updateApplication(db, id, patch = {}) {
   const app = db.state.applications.find(row => row.id === appId);
   if (!app) return { changes: 0 };
   let changed = false;
-  if (Object.prototype.hasOwnProperty.call(patch, "company")) {
-    const company = typeof patch.company === "string" ? patch.company.trim() : "";
+  const hasCompanyId = ["company_id", "companyId"].some(key => Object.prototype.hasOwnProperty.call(patch, key));
+  if (hasCompanyId || Object.prototype.hasOwnProperty.call(patch, "company")) {
+    if (!hasCompanyId) {
+      const name = typeof patch.company === "string" ? patch.company.trim() : "";
+      if (!name) throw new Error("'company' cannot be empty");
+    }
+    // Ein anderer Name ordnet die Bewerbung einer anderen (ggf. neuen) Firma
+    // zu; umbenannt wird eine Firma über updateCompany.
+    const sameName = !hasCompanyId && companyKey(patch.company) === companyKey(app.company);
+    const company = sameName
+      ? db.state.companies.find(row => row.id === app.company_id)
+      : companyForApplicationInput(db.state, patch);
     if (!company) throw new Error("'company' cannot be empty");
-    if (company !== app.company) {
-      app.company = company;
+    if (company.id !== app.company_id || company.name !== app.company) {
+      app.company_id = company.id;
+      app.company = company.name;
       changed = true;
     }
   }
@@ -764,6 +988,164 @@ function listTags(db) {
     .sort((a, b) => compareTagNames(a.name, b.name));
 }
 
+// --- Firmen (Review Punkt 13) ----------------------------------------------
+
+function compareByName(a, b) {
+  return String(a || "").localeCompare(String(b || ""), "de-DE", { sensitivity: "base" });
+}
+
+// Prüft die Textfelder einer Firma. Bei withDefaults (Neuanlage) bekommen
+// fehlende Felder null, sonst kommen nur die übergebenen Felder zurück.
+function parseCompanyFields(input, withDefaults) {
+  const out = {};
+  for (const name of COMPANY_TEXT_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(input, name)) {
+      if (withDefaults) out[name] = null;
+      continue;
+    }
+    const value = input[name];
+    if (value !== null && value !== undefined && typeof value !== "string") {
+      throw new Error(`Invalid value for '${name}'`);
+    }
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    if (trimmed.length > MAX_COMPANY_TEXT_LENGTH) throw new Error(`'${name}' is too long`);
+    if (name === "website" && trimmed && !isValidHttpUrl(trimmed)) {
+      throw new Error("Website must be a valid http(s) URL");
+    }
+    out[name] = trimmed || null;
+  }
+  return out;
+}
+
+function parseCompanyName(value) {
+  const name = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  if (!name) throw new Error("'name' is required");
+  if (name.length > MAX_COMPANY_TEXT_LENGTH) throw new Error("'name' is too long");
+  return name;
+}
+
+function findCompany(state, id) {
+  const companyId = toPositiveNumber(id);
+  return companyId ? state.companies.find(row => row.id === companyId) || null : null;
+}
+
+// Alle Firmen alphabetisch, mit Anzahl Bewerbungen und Kontakte sowie dem
+// letzten Bewerbungsdatum.
+function listCompanies(db) {
+  ensureJsonDb(db);
+  return db.state.companies
+    .map(company => {
+      const apps = db.state.applications.filter(app => app.company_id === company.id);
+      const lastApplied = apps
+        .map(app => app.applied_at)
+        .filter(Boolean)
+        .sort()
+        .pop() || null;
+      return {
+        ...company,
+        application_count: apps.length,
+        contact_count: db.state.contacts.filter(contact => contact.company_id === company.id).length,
+        last_applied_at: lastApplied,
+      };
+    })
+    .sort((a, b) => compareByName(a.name, b.name) || a.id - b.id);
+}
+
+function createCompany(db, input = {}) {
+  ensureJsonDb(db);
+  const name = parseCompanyName(input.name);
+  const fields = parseCompanyFields(input, true);
+  if (findCompanyByName(db.state, name)) throw new Error(`Die Firma "${name}" gibt es bereits.`);
+  const now = new Date().toISOString();
+  const id = nextId(db.state, "Company");
+  db.state.companies.push({ id, name, ...fields, created_at: now, updated_at: now });
+  persist(db);
+  return { id, changes: 1 };
+}
+
+// Ändert eine Firma. Ein neuer Name gilt auch für alle ihre Bewerbungen.
+function updateCompany(db, id, patch = {}) {
+  ensureJsonDb(db);
+  const companyId = Number(id);
+  if (!Number.isFinite(companyId) || companyId <= 0) throw new Error("Invalid id");
+  const company = db.state.companies.find(row => row.id === companyId);
+  if (!company) return { changes: 0 };
+  let changed = false;
+  if (Object.prototype.hasOwnProperty.call(patch, "name")) {
+    const name = parseCompanyName(patch.name);
+    const other = findCompanyByName(db.state, name);
+    if (other && other.id !== company.id) throw new Error(`Die Firma "${name}" gibt es bereits.`);
+    if (name !== company.name) {
+      company.name = name;
+      for (const app of db.state.applications) {
+        if (app.company_id === company.id) app.company = name;
+      }
+      changed = true;
+    }
+  }
+  const fields = parseCompanyFields(patch, false);
+  for (const [name, value] of Object.entries(fields)) {
+    if (value !== company[name]) {
+      company[name] = value;
+      changed = true;
+    }
+  }
+  if (!changed) return { changes: 0 };
+  company.updated_at = new Date().toISOString();
+  persist(db);
+  return { changes: 1 };
+}
+
+// Löscht eine Firma ohne Bewerbungen. Ihre Kontakte bleiben ohne Firma
+// erhalten.
+function deleteCompany(db, id) {
+  ensureJsonDb(db);
+  const companyId = Number(id);
+  if (!Number.isFinite(companyId) || companyId <= 0) throw new Error("Invalid id");
+  const company = db.state.companies.find(row => row.id === companyId);
+  if (!company) return { changes: 0 };
+  const appCount = db.state.applications.filter(app => app.company_id === companyId).length;
+  if (appCount > 0) {
+    throw new Error(
+      `Die Firma "${company.name}" hat noch ${appCount === 1 ? "eine Bewerbung" : `${appCount} Bewerbungen`} und kann nicht gelöscht werden.`
+    );
+  }
+  db.state.companies = db.state.companies.filter(row => row.id !== companyId);
+  for (const contact of db.state.contacts) {
+    if (contact.company_id === companyId) contact.company_id = null;
+  }
+  persist(db);
+  return { changes: 1 };
+}
+
+// --- Kontakte ---------------------------------------------------------------
+
+function applicationSummary(app) {
+  return { id: app.id, company: app.company, role: app.role, status: app.status };
+}
+
+function linkedApplicationIds(state, contactId) {
+  return state.contactApplications
+    .filter(row => row.contact_id === contactId)
+    .map(row => row.application_id);
+}
+
+// Kontakt mit Firmenname und verknüpften Bewerbungen für die Oberfläche.
+function contactView(state, contact) {
+  const company = contact.company_id ? state.companies.find(row => row.id === contact.company_id) : null;
+  const ids = new Set(linkedApplicationIds(state, contact.id));
+  const applications = state.applications
+    .filter(app => ids.has(app.id))
+    .sort((a, b) => compareByName(a.company, b.company) || a.id - b.id)
+    .map(applicationSummary);
+  return {
+    ...contact,
+    company_name: company ? company.name : null,
+    application_ids: applications.map(app => app.id),
+    applications,
+  };
+}
+
 function listContacts(db) {
   ensureJsonDb(db);
   return db.state.contacts
@@ -772,35 +1154,81 @@ function listContacts(db) {
       if (a.created_at === b.created_at) return b.id - a.id;
       return new Date(b.created_at) - new Date(a.created_at);
     })
-    .map(contact => {
-      const application = db.state.applications.find(app => app.id === contact.application_id);
-      return {
-        ...contact,
-        application_company: application ? application.company : null,
-        application_role: application ? application.role : null,
-      };
-    });
+    .map(contact => contactView(db.state, contact));
+}
+
+// Bewerbungen eines Kontakts aus application_ids (Liste) oder dem früheren
+// Einzelfeld applicationId. undefined, wenn die Eingabe keines davon enthält.
+function parseContactApplicationIds(state, input) {
+  let raw;
+  if (Object.prototype.hasOwnProperty.call(input, "application_ids") || Object.prototype.hasOwnProperty.call(input, "applicationIds")) {
+    raw = input.application_ids ?? input.applicationIds;
+    if (raw === null || raw === undefined) raw = [];
+    if (!Array.isArray(raw)) throw new Error("Invalid application_ids");
+  } else if (Object.prototype.hasOwnProperty.call(input, "applicationId") || Object.prototype.hasOwnProperty.call(input, "application_id")) {
+    const single = input.applicationId ?? input.application_id;
+    if (!toPositiveNumber(single)) throw new Error("Invalid applicationId");
+    raw = [single];
+  } else {
+    return undefined;
+  }
+  const ids = [];
+  for (const value of raw) {
+    const appId = toPositiveNumber(value);
+    if (!appId) throw new Error("Invalid applicationId");
+    if (!state.applications.some(app => app.id === appId)) throw new Error("Application not found");
+    if (!ids.includes(appId)) ids.push(appId);
+  }
+  return ids;
+}
+
+// Firma eines Kontakts: null/"" = ohne Firma, undefined = nicht angegeben.
+function parseContactCompanyId(state, input) {
+  if (!Object.prototype.hasOwnProperty.call(input, "company_id") && !Object.prototype.hasOwnProperty.call(input, "companyId")) {
+    return undefined;
+  }
+  const raw = input.company_id ?? input.companyId;
+  if (raw === null || raw === undefined || raw === "") return null;
+  const company = findCompany(state, raw);
+  if (!company) throw new Error("Company not found");
+  return company.id;
+}
+
+function setContactApplications(state, contactId, ids) {
+  const before = linkedApplicationIds(state, contactId);
+  const same = before.length === ids.length && before.every(id => ids.includes(id));
+  if (same) return false;
+  state.contactApplications = state.contactApplications.filter(row => row.contact_id !== contactId);
+  for (const appId of ids) state.contactApplications.push({ contact_id: contactId, application_id: appId });
+  return true;
+}
+
+function parseContactText(input, name) {
+  return typeof input[name] === "string" ? input[name].trim() : "";
 }
 
 function createContact(db, input = {}) {
   ensureJsonDb(db);
-  const applicationId = toPositiveNumber(input.applicationId ?? input.application_id);
-  if (!applicationId) throw new Error("'applicationId' is required");
-  const application = db.state.applications.find(app => app.id === applicationId);
-  if (!application) throw new Error("Application not found");
-  const name = typeof input.name === "string" ? input.name.trim() : "";
+  const applicationIds = parseContactApplicationIds(db.state, input) || [];
+  let companyId = parseContactCompanyId(db.state, input);
+  const name = parseContactText(input, "name");
   if (!name) throw new Error("'name' is required");
-  const email = typeof input.email === "string" ? input.email.trim() : "";
-  const phone = typeof input.phone === "string" ? input.phone.trim() : "";
-  const title = typeof input.title === "string" ? input.title.trim() : "";
-  const linkedin = typeof input.linkedin === "string" ? input.linkedin.trim() : "";
+  const email = parseContactText(input, "email");
+  const phone = parseContactText(input, "phone");
+  const title = parseContactText(input, "title");
+  const linkedin = parseContactText(input, "linkedin");
   if (linkedin && !isValidHttpUrl(linkedin)) {
     throw new Error("LinkedIn must be a valid http(s) URL");
+  }
+  // Ohne Angabe gehört der Kontakt zur Firma seiner (ersten) Bewerbung.
+  if (companyId === undefined) {
+    const first = applicationIds.length ? db.state.applications.find(app => app.id === applicationIds[0]) : null;
+    companyId = first ? first.company_id : null;
   }
   const id = nextId(db.state, "Contact");
   db.state.contacts.push({
     id,
-    application_id: applicationId,
+    company_id: companyId,
     name,
     email: email || null,
     phone: phone || null,
@@ -808,6 +1236,7 @@ function createContact(db, input = {}) {
     linkedin: linkedin || null,
     created_at: new Date().toISOString(),
   });
+  setContactApplications(db.state, id, applicationIds);
   persist(db);
   return { id, changes: 1 };
 }
@@ -818,61 +1247,28 @@ function updateContact(db, id, patch = {}) {
   if (!Number.isFinite(contactId) || contactId <= 0) throw new Error("Invalid id");
   const contact = db.state.contacts.find(row => row.id === contactId);
   if (!contact) return { changes: 0 };
-  let changed = false;
-  if (Object.prototype.hasOwnProperty.call(patch, "applicationId") || Object.prototype.hasOwnProperty.call(patch, "application_id")) {
-    const raw = patch.applicationId ?? patch.application_id;
-    const applicationId = toPositiveNumber(raw);
-    if (!applicationId) throw new Error("Invalid applicationId");
-    const application = db.state.applications.find(app => app.id === applicationId);
-    if (!application) throw new Error("Application not found");
-    if (applicationId !== contact.application_id) {
-      contact.application_id = applicationId;
-      changed = true;
-    }
-  }
+  const applicationIds = parseContactApplicationIds(db.state, patch);
+  const companyId = parseContactCompanyId(db.state, patch);
+  const next = {};
   if (Object.prototype.hasOwnProperty.call(patch, "name")) {
-    const name = typeof patch.name === "string" ? patch.name.trim() : "";
-    if (!name) throw new Error("'name' cannot be empty");
-    if (name !== contact.name) {
-      contact.name = name;
+    next.name = parseContactText(patch, "name");
+    if (!next.name) throw new Error("'name' cannot be empty");
+  }
+  for (const field of ["email", "phone", "title", "linkedin"]) {
+    if (Object.prototype.hasOwnProperty.call(patch, field)) next[field] = parseContactText(patch, field) || null;
+  }
+  if (next.linkedin && !isValidHttpUrl(next.linkedin)) {
+    throw new Error("LinkedIn must be a valid http(s) URL");
+  }
+  if (companyId !== undefined) next.company_id = companyId;
+  let changed = false;
+  for (const [field, value] of Object.entries(next)) {
+    if (value !== contact[field]) {
+      contact[field] = value;
       changed = true;
     }
   }
-  if (Object.prototype.hasOwnProperty.call(patch, "email")) {
-    const email = typeof patch.email === "string" ? patch.email.trim() : "";
-    const next = email || null;
-    if (next !== contact.email) {
-      contact.email = next;
-      changed = true;
-    }
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, "phone")) {
-    const phone = typeof patch.phone === "string" ? patch.phone.trim() : "";
-    const next = phone || null;
-    if (next !== contact.phone) {
-      contact.phone = next;
-      changed = true;
-    }
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, "title")) {
-    const title = typeof patch.title === "string" ? patch.title.trim() : "";
-    const next = title || null;
-    if (next !== contact.title) {
-      contact.title = next;
-      changed = true;
-    }
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, "linkedin")) {
-    const linkedin = typeof patch.linkedin === "string" ? patch.linkedin.trim() : "";
-    if (linkedin && !isValidHttpUrl(linkedin)) {
-      throw new Error("LinkedIn must be a valid http(s) URL");
-    }
-    const next = linkedin || null;
-    if (next !== contact.linkedin) {
-      contact.linkedin = next;
-      changed = true;
-    }
-  }
+  if (applicationIds !== undefined && setContactApplications(db.state, contactId, applicationIds)) changed = true;
   if (!changed) return { changes: 0 };
   persist(db);
   return { changes: 1 };
@@ -887,8 +1283,46 @@ function deleteContact(db, id) {
   if (before === db.state.contacts.length) {
     return { changes: 0 };
   }
+  db.state.contactApplications = db.state.contactApplications.filter(row => row.contact_id !== contactId);
   persist(db);
   return { changes: 1 };
+}
+
+// Verknüpft einen vorhandenen Kontakt mit einer Bewerbung (z. B. eine
+// Recruiterin, die mehrere Stellen betreut).
+function linkContactToApplication(db, contactId, applicationId) {
+  ensureJsonDb(db);
+  const contact = findById(db.state.contacts, contactId, "Contact");
+  const app = findById(db.state.applications, applicationId, "Application");
+  if (db.state.contactApplications.some(row => row.contact_id === contact.id && row.application_id === app.id)) {
+    return { changes: 0 };
+  }
+  db.state.contactApplications.push({ contact_id: contact.id, application_id: app.id });
+  persist(db);
+  return { changes: 1 };
+}
+
+// Löst die Verknüpfung; der Kontakt selbst bleibt erhalten.
+function unlinkContactFromApplication(db, contactId, applicationId) {
+  ensureJsonDb(db);
+  const cId = toPositiveNumber(contactId);
+  const aId = toPositiveNumber(applicationId);
+  if (!cId || !aId) throw new Error("Invalid id");
+  const before = db.state.contactApplications.length;
+  db.state.contactApplications = db.state.contactApplications.filter(
+    row => !(row.contact_id === cId && row.application_id === aId)
+  );
+  if (before === db.state.contactApplications.length) return { changes: 0 };
+  persist(db);
+  return { changes: 1 };
+}
+
+function findById(rows, id, label) {
+  const num = toPositiveNumber(id);
+  if (!num) throw new Error("Invalid id");
+  const row = rows.find(item => item.id === num);
+  if (!row) throw new Error(`${label} not found`);
+  return row;
 }
 
 function listActivities(db) {
@@ -1012,10 +1446,19 @@ function getApplicationFull(db, id) {
   if (!Number.isFinite(appId) || appId <= 0) throw new Error("Invalid id");
   const application = db.state.applications.find(row => row.id === appId);
   if (!application) return null;
+  const linkedIds = new Set(
+    db.state.contactApplications.filter(row => row.application_id === appId).map(row => row.contact_id)
+  );
   const contacts = db.state.contacts
-    .filter(row => row.application_id === appId)
+    .filter(row => linkedIds.has(row.id))
     .sort((a, b) => a.id - b.id)
-    .map(row => ({ ...row }));
+    .map(row => contactView(db.state, row));
+  // Kontakte der Firma, die noch nicht verknüpft sind (zum schnellen
+  // Verknüpfen im Detailpanel).
+  const companyContacts = db.state.contacts
+    .filter(row => !linkedIds.has(row.id) && row.company_id && row.company_id === application.company_id)
+    .sort((a, b) => compareByName(a.name, b.name) || a.id - b.id)
+    .map(row => contactView(db.state, row));
   const activities = db.state.activities
     .filter(row => row.application_id === appId)
     .sort((a, b) => {
@@ -1031,9 +1474,29 @@ function getApplicationFull(db, id) {
     .filter(Boolean)
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(row => ({ ...row }));
+  const companyRow = db.state.companies.find(row => row.id === application.company_id);
+  // Weitere Bewerbungen bei derselben Firma, neueste zuerst.
+  const otherApplications = db.state.applications
+    .filter(row => row.id !== appId && row.company_id === application.company_id)
+    .sort((a, b) => {
+      const da = a.applied_at || a.created_at.slice(0, 10);
+      const dbb = b.applied_at || b.created_at.slice(0, 10);
+      if (da === dbb) return b.id - a.id;
+      return da < dbb ? 1 : -1;
+    })
+    .map(row => ({
+      ...applicationSummary(row),
+      applied_at: row.applied_at,
+      created_at: row.created_at,
+      result: row.result,
+      archived: row.archived,
+    }));
   return {
     application: copyApplication(application),
+    company: companyRow ? { ...companyRow } : null,
     contacts,
+    company_contacts: companyContacts,
+    other_applications: otherApplications,
     activities,
     tags,
   };
@@ -1116,6 +1579,12 @@ module.exports = {
   createContact,
   updateContact,
   deleteContact,
+  linkContactToApplication,
+  unlinkContactFromApplication,
+  listCompanies,
+  createCompany,
+  updateCompany,
+  deleteCompany,
   listActivities,
   createActivity,
   updateActivity,

@@ -61,6 +61,30 @@ contextBridge.exposeInMainWorld("api", {
   deleteContact: async (id) => {
     return await ipcRenderer.invoke("delete-contact", id);
   },
+  // Kontakt mit Bewerbung verknüpfen bzw. Verknüpfung lösen (Review Punkt 13)
+  linkContact: async (contactId, applicationId) => {
+    return await ipcRenderer.invoke("link-contact", { contactId, applicationId });
+  },
+  unlinkContact: async (contactId, applicationId) => {
+    return await ipcRenderer.invoke("unlink-contact", { contactId, applicationId });
+  },
+  // Firmen mit Anschrift (Review Punkt 13)
+  listCompanies: async () => {
+    try {
+      return await ipcRenderer.invoke("list-companies");
+    } catch {
+      return [];
+    }
+  },
+  createCompany: async (payload) => {
+    return await ipcRenderer.invoke("create-company", payload);
+  },
+  updateCompany: async (payload) => {
+    return await ipcRenderer.invoke("update-company", payload);
+  },
+  deleteCompany: async (id) => {
+    return await ipcRenderer.invoke("delete-company", id);
+  },
   listActivities: async () => {
     try {
       return await ipcRenderer.invoke("list-activities");
