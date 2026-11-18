@@ -11,6 +11,7 @@ import { formatDay, formatDateTime, formatRelative, machineDate } from '../src/d
 import { createToast, toastReducer } from '../src/toasts.mjs'
 import { focusFirst, trapTabKey } from '../src/focusTrap.mjs'
 import { shortcutFor } from '../src/shortcuts.mjs'
+import { THEME_OPTIONS, loadThemePreference, saveThemePreference, resolveTheme } from '../src/theme.mjs'
 
 // Rückmeldungen als Toasts (Review P4): showToast(text, 'success' | 'info' | 'error')
 const ToastContext = React.createContext(() => {})
@@ -81,6 +82,30 @@ function Modal({ label, onClose, children, wide = false, role = 'dialog' }) {
       >
         {children}
       </div>
+    </div>
+  )
+}
+
+// Helles oder dunkles Design (Review P4, optional). Bei "Wie System" folgt
+// die App einem Wechsel im Betriebssystem auch während sie läuft.
+function ThemeSwitcher() {
+  const [pref, setPref] = useState(() => loadThemePreference(window.localStorage))
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const apply = () => {
+      document.documentElement.dataset.theme = resolveTheme(pref, media ? media.matches : true)
+    }
+    apply()
+    if (pref !== 'system' || !media) return
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [pref])
+  return (
+    <div className="theme-switcher">
+      <label htmlFor="theme-select">Darstellung</label>
+      <select id="theme-select" value={pref} onChange={e => setPref(saveThemePreference(window.localStorage, e.target.value))}>
+        {THEME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
     </div>
   )
 }
@@ -165,6 +190,7 @@ export default function App() {
             <button className={`nav-item ${page==='actions'?'active':''}`} aria-current={page==='actions' ? 'page' : undefined} onClick={()=>setPage('actions')}>Aktivitäten</button>
             <button className={`nav-item ${page==='proof'?'active':''}`} aria-current={page==='proof' ? 'page' : undefined} onClick={()=>setPage('proof')}>Nachweis</button>
           </nav>
+          <ThemeSwitcher />
         </aside>
         <main className="content">
           {page === 'dashboard' && (
