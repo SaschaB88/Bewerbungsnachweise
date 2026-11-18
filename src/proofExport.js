@@ -13,7 +13,7 @@ const {
   parseDay,
   localDayString,
 } = require("./applicationFields");
-const { escapeHtml } = require("./detailView");
+const { escapeHtml } = require("./htmlSafety");
 const { statusLabel } = require("./statusWorkflow");
 
 const PROOF_TITLE = "Nachweis über Eigenbemühungen";

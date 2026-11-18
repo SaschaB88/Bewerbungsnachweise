@@ -25,7 +25,6 @@ const {
   suggestsNoResponse,
   annotateNoResponseSuggestions,
 } = require("../src/statusWorkflow");
-const { renderApplicationDetail } = require("../src/detailView");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -220,26 +219,3 @@ test("annotateNoResponseSuggestions ordnet Aktivitäten der richtigen Bewerbung 
   assert.strictEqual(apps[0].no_response_suggested, undefined, "Eingabe bleibt unverändert");
 });
 
-test("Detailfenster zeigt Statusbezeichnung und Statusverlauf (escaped)", () => {
-  const html = renderApplicationDetail(1, {
-    application: {
-      id: 1, company: "Acme", status: "no_response",
-      status_history: [
-        { from: null, to: "applied", at: "2026-11-01T09:00:00.000Z" },
-        { from: "applied", to: "no_response", at: "2026-11-15T09:00:00.000Z" },
-        { from: "<b>", to: "<img src=x>", at: "2026-11-16T09:00:00.000Z" },
-      ],
-    },
-    contacts: [], activities: [], tags: [],
-  });
-  assert.match(html, /Statusverlauf/);
-  assert.match(html, /<span class="badge">Keine Rückmeldung<\/span>/);
-  assert.match(html, /<td>Beworben<\/td><td>Keine Rückmeldung<\/td>/);
-  assert.ok(!html.includes("<img src=x>"));
-  assert.ok(html.includes("&lt;img src=x&gt;"));
-  // neueste Änderung zuerst
-  assert.ok(html.indexOf("&lt;img") < html.indexOf("<td>Beworben</td><td>Keine"));
-
-  const empty = renderApplicationDetail(2, { application: { id: 2, company: "B", status: "planned" }, contacts: [], activities: [], tags: [] });
-  assert.match(empty, /Noch keine Statusänderungen erfasst/);
-});

@@ -7,7 +7,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require("el
 const path = require("node:path");
 const fs = require("node:fs");
 const { dashboardData, renderDashboard } = require("../src/dashboard");
-const { renderApplicationDetail, safeExternalUrl } = require("../src/detailView");
+const { safeExternalUrl } = require("../src/htmlSafety");
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { computeDashboardStats, dashboardStatsView } = require("../src/dashboardStats");
@@ -311,10 +311,6 @@ app.whenReady().then(() => {
     return { ok: true, path: filePath, count: report.rows.length };
   });
 
-  ipcMain.handle("open-application-window", async (_evt, id) => {
-    createApplicationDetailWindow(Number(id));
-    return { ok: true };
-  });
 
   ipcMain.handle("focus-window", async (evt) => {
     try {
@@ -411,35 +407,4 @@ async function renderPdf(html) {
   } finally {
     win.destroy();
   }
-}
-
-function createApplicationDetailWindow(appId) {
-  const win = new BrowserWindow({
-    width: 920,
-    height: 820,
-    minWidth: 720,
-    minHeight: 640,
-    center: true,
-    backgroundColor: "#0f1115",
-    title: `Application #${appId}`,
-    // Kein Preload: Das Detailfenster zeigt nur fertig gerendertes, escaptes
-    // HTML an und braucht keinen Zugriff auf window.api.
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  });
-
-  let html;
-  try {
-    const data = dbHandle ? getApplicationFull(dbHandle, appId) : null;
-    html = renderApplicationDetail(appId, data);
-  } catch (err) {
-    console.error("Detailansicht konnte nicht geladen werden:", err && err.message ? err.message : err);
-    html = renderApplicationDetail(appId, null, { error: true });
-  }
-  const dataUrl = "data:text/html;charset=UTF-8," + encodeURIComponent(html);
-  win.loadURL(dataUrl);
-  return win;
 }

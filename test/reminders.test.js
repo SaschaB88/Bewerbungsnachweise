@@ -28,7 +28,6 @@ const {
   buildIcs,
   icsFileName,
 } = require("../src/reminders");
-const { renderApplicationDetail } = require("../src/detailView");
 
 // Mittwoch, 18.11.2026, 09:00 Ortszeit
 const NOW = new Date(2026, 10, 18, 9, 0);
@@ -240,15 +239,6 @@ test("ICS-Dateiname ohne verbotene Zeichen", () => {
   const name = icsFileName({ date: new Date(2026, 10, 20, 14, 0).toISOString() }, { company: 'A/B: "C" <D>' });
   assert.strictEqual(name, "Termin_AB_C_D_2026-11-20.ics");
   assert.strictEqual(icsFileName({ date: null }, null), "Termin_Termin_termin.ics");
-});
-
-test("Detailansicht zeigt Bewerbungsschluss und Nachfassen", () => {
-  const html = renderApplicationDetail(1, {
-    application: app({ deadline: "2026-11-30", follow_up_at: "2026-11-25" }),
-    contacts: [], activities: [], tags: [],
-  });
-  assert.match(html, /Bewerbungsschluss<\/div><div class="value">30\.11\.2026/);
-  assert.match(html, /Nachfassen am<\/div><div class="value">25\.11\.2026/);
 });
 
 test("End-to-End: Datenbank liefert Erinnerungen und Termine", t => {

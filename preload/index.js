@@ -89,9 +89,6 @@ contextBridge.exposeInMainWorld("api", {
   getApplicationFull: async (id) => {
     return await ipcRenderer.invoke("get-application-full", id);
   },
-  openApplicationWindow: async (id) => {
-    return await ipcRenderer.invoke("open-application-window", id);
-  },
   getSettings: async () => {
     return await ipcRenderer.invoke("get-settings");
   },
