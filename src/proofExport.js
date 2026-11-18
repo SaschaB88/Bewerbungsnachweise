@@ -14,11 +14,12 @@ const {
   localDayString,
 } = require("./applicationFields");
 const { escapeHtml } = require("./detailView");
+const { statusLabel } = require("./statusWorkflow");
 
 const PROOF_TITLE = "Nachweis über Eigenbemühungen";
 
 // Geplante Bewerbungen sind noch keine Eigenbemühung und tauchen nicht auf.
-const EXCLUDED_STATUSES = Object.freeze(["Geplant"]);
+const EXCLUDED_STATUSES = Object.freeze(["planned"]);
 
 // "2026-11-03" -> "03.11.2026"
 function formatDayDe(day) {
@@ -59,7 +60,7 @@ function resultText(app) {
     const label = optionLabel(RESULT_OPTIONS, app.result);
     return app.closed_at ? `${label} (${formatDayDe(app.closed_at)})` : label;
   }
-  return app.status || "";
+  return statusLabel(app.status);
 }
 
 function placementText(app) {

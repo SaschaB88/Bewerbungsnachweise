@@ -204,6 +204,13 @@ function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
 
 function ApplicationsPage({ onBack }) {
   const [apps, setApps] = useState([])
+  const statusOptions = useStatusOptions()
+  const reloadApps = async () => {
+    try {
+      const rows = await (window.api?.listApplications?.() || Promise.resolve([]))
+      setApps(rows)
+    } catch {}
+  }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -298,13 +305,12 @@ function ApplicationsPage({ onBack }) {
               </thead>
               <tbody>
                 {apps.map(a => {
-                  const statusKey = String(a.status || '').replace(' ', '-')
                   const clickable = !showForm && !editItem
                   const rowProps = clickable ? {
                     className: 'row-clickable',
                     onClick: (e) => {
                       const tag = e.target.tagName.toLowerCase()
-                      if (tag === 'button' || tag === 'a' || e.target.closest('button') || e.target.closest('a')) return
+                      if (tag === 'button' || tag === 'a' || tag === 'select' || tag === 'option' || e.target.closest('button') || e.target.closest('a') || e.target.closest('select')) return
                       window.api.openApplicationWindow(a.id)
                     }
                   } : {}
@@ -313,7 +319,7 @@ function ApplicationsPage({ onBack }) {
                       <td>{a.id}</td>
                       <td>{a.company}{a.archived && <> <span className="badge">Archiviert</span></>}</td>
                       <td>{a.role || ''}</td>
-                      <td><span className={`badge status-${statusKey}`}>{a.status}</span></td>
+                      <td><StatusQuickSelect app={a} options={statusOptions} onChanged={reloadApps} /></td>
                       <td>
                         {a.url ? <a className="link" href={a.url} target="_blank" rel="noreferrer">Link</a> : ''}
                       </td>
@@ -1405,6 +1411,84 @@ function EditActivityForm({ applications, item, onCancel, onSaved }) {
 
 const EMPTY_FIELD_OPTIONS = { channels: [], sources: [], workModes: [], employmentTypes: [], results: [] }
 
+// Status-Schlüssel mit Anzeigetext (Quelle: src/statusWorkflow.js, per IPC).
+// Diese Liste greift nur, falls der Main-Prozess nicht antwortet.
+const DEFAULT_STATUS_OPTIONS = [
+  { value: 'planned', label: 'Geplant' },
+  { value: 'applied', label: 'Beworben' },
+  { value: 'acknowledged', label: 'Eingangsbestätigung' },
+  { value: 'interview', label: 'Vorstellungsgespräch' },
+  { value: 'offer', label: 'Angebot' },
+  { value: 'hired', label: 'Eingestellt' },
+  { value: 'rejected', label: 'Absage erhalten' },
+  { value: 'withdrawn', label: 'Zurückgezogen' },
+  { value: 'no_response', label: 'Keine Rückmeldung' },
+  { value: 'on_hold', label: 'Zurückgestellt' },
+]
+
+function useStatusOptions() {
+  const [options, setOptions] = useState(DEFAULT_STATUS_OPTIONS)
+  useEffect(() => {
+    let alive = true
+    Promise.resolve(window.api?.getStatusOptions?.())
+      .then(o => { if (alive && Array.isArray(o) && o.length) setOptions(o) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  return options
+}
+
+// Schnelländerung des Status direkt in der Tabelle (Review Punkt 8).
+// Verlässt eine Bewerbung "Geplant" ohne Bewerbungsdatum, wird wie im
+// Formular der heutige Tag eingetragen.
+function StatusQuickSelect({ app, options, onChanged }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function change(next) {
+    if (!next || next === app.status) return
+    setSaving(true)
+    setError(null)
+    try {
+      const payload = { id: app.id, status: next }
+      if (app.status === 'planned' && next !== 'planned' && !app.applied_at) payload.applied_at = todayDayString()
+      await window.api.updateApplication(payload)
+      try { window.dispatchEvent(new Event('statsChanged')) } catch {}
+      onChanged && (await onChanged())
+    } catch (err) {
+      setError(err?.message || String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const label = (options.find(o => o.value === app.status) || {}).label || app.status
+  return (
+    <div className="status-cell" onClick={e => e.stopPropagation()}>
+      <select
+        className={`badge status-select status-${app.status}`}
+        aria-label={`Status für ${app.company} ändern`}
+        title={`Status: ${label}`}
+        value={app.status}
+        disabled={saving}
+        onChange={e => change(e.target.value)}
+      >
+        {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      {app.no_response_suggested && (
+        <button
+          type="button"
+          className="btn btn-hint"
+          disabled={saving}
+          title="Seit mehreren Wochen keine Antwort und keine Aktivität"
+          onClick={() => change('no_response')}
+        >Keine Rückmeldung?</button>
+      )}
+      {error && <div className="form-error">{error}</div>}
+    </div>
+  )
+}
+
 function useApplicationFieldOptions() {
   const [options, setOptions] = useState(EMPTY_FIELD_OPTIONS)
   useEffect(() => {
@@ -1462,7 +1546,7 @@ function applicationExtraPayload(form) {
 function applyApplicationFormChange(prev, e) {
   const { name, type, value, checked } = e.target
   const next = { ...prev, [name]: type === 'checkbox' ? checked : value }
-  if (name === 'status' && value !== 'Geplant' && !prev.applied_at) {
+  if (name === 'status' && value !== 'planned' && !prev.applied_at) {
     next.applied_at = todayDayString()
   }
   return next
@@ -1535,13 +1619,11 @@ function ApplicationExtraFields({ form, onChange, options, idPrefix, showArchive
 }
 
 function AddApplicationForm({ onCreated }) {
-  const [allowed, setAllowed] = useState([
-    'Geplant','Beworben','Vorstellungsgespräch','Angebot','Eingestellt','Abgelehnt','Zurückgestellt'
-  ])
+  const statusOptions = useStatusOptions()
   const [form, setForm] = useState({
     company: '',
     role: '',
-    status: 'Geplant',
+    status: 'planned',
     url: '',
     notes: '',
     ...applicationExtraFormValues(),
@@ -1560,10 +1642,6 @@ function AddApplicationForm({ onCreated }) {
   }
 
   useEffect(() => {
-    const api = window.api
-    if (api && api.getAllowedStatuses) {
-      api.getAllowedStatuses().then(setAllowed).catch(() => {})
-    }
     // Autofocus company on mount
     setTimeout(() => { try { companyRef.current?.focus() } catch {} }, 0)
     const onHardFocus = () => { try { companyRef.current?.focus() } catch {} }
@@ -1582,7 +1660,7 @@ function AddApplicationForm({ onCreated }) {
       setError("Unternehmen ist erforderlich")
       return
     }
-    if (!allowed.includes(form.status)) {
+    if (!statusOptions.some(o => o.value === form.status)) {
       setError("Ungültiger Status ausgewählt")
       return
     }
@@ -1601,7 +1679,7 @@ function AddApplicationForm({ onCreated }) {
         ...applicationExtraPayload(form),
       })
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-      setForm({ company: '', role: '', status: 'Geplant', url: '', notes: '', ...applicationExtraFormValues() })
+      setForm({ company: '', role: '', status: 'planned', url: '', notes: '', ...applicationExtraFormValues() })
       onCreated && onCreated()
     } catch (err) {
       setError(err?.message || String(err))
@@ -1628,7 +1706,7 @@ function AddApplicationForm({ onCreated }) {
         <div className="form-row">
           <label>Status*:</label>
           <select name="status" value={form.status} onChange={onChange} required>
-            {allowed.map(s => <option key={s} value={s}>{s}</option>)}
+            {statusOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
         <div className="form-row">
@@ -1650,13 +1728,11 @@ function AddApplicationForm({ onCreated }) {
 }
 
 function EditApplicationForm({ item, onCancel, onSaved }) {
-  const [allowed, setAllowed] = useState([
-    'Geplant','Beworben','Vorstellungsgespräch','Angebot','Eingestellt','Abgelehnt','Zurückgestellt'
-  ])
+  const statusOptions = useStatusOptions()
   const [form, setForm] = useState({
     company: item.company || '',
     role: item.role || '',
-    status: item.status || 'Geplant',
+    status: item.status || 'planned',
     url: item.url || '',
     notes: item.notes || '',
     ...applicationExtraFormValues(item),
@@ -1675,10 +1751,6 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
   }
 
   useEffect(() => {
-    const api = window.api
-    if (api && api.getAllowedStatuses) {
-      api.getAllowedStatuses().then(setAllowed).catch(() => {})
-    }
     setTimeout(() => { try { companyRef.current?.focus() } catch {} }, 0)
     const onHardFocus = () => { try { companyRef.current?.focus() } catch {} }
     window.addEventListener('hardFocusReset', onHardFocus)
@@ -1696,7 +1768,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
       setError("Unternehmen ist erforderlich")
       return
     }
-    if (!allowed.includes(form.status)) {
+    if (!statusOptions.some(o => o.value === form.status)) {
       setError("Ungültiger Status ausgewählt")
       return
     }
@@ -1743,7 +1815,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
         <div className="form-row">
           <label>Status*:</label>
           <select name="status" value={form.status} onChange={onChange} required>
-            {allowed.map(s => <option key={s} value={s}>{s}</option>)}
+            {statusOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
         <div className="form-row">

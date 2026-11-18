@@ -107,19 +107,19 @@ test("Monatsziel speichern: Zahl, Ziffern-String, leeren und validieren", () => 
   assert.strictEqual(getSettings(db).monthly_goal, null);
 });
 
-test("Monatsziel überlebt einen Neustart, Schema 4", t => {
-  assert.strictEqual(SCHEMA_VERSION, 4);
+test("Monatsziel überlebt einen Neustart (ab Schema 4)", t => {
+  assert.ok(SCHEMA_VERSION >= 4);
   const dir = makeTempDir(t);
   const file = path.join(dir, "apptracker.json");
   const db = openDatabase({ path: file });
   updateSettings(db, { monthly_goal: 5 });
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.strictEqual(saved.meta.schemaVersion, 4);
+  assert.strictEqual(saved.meta.schemaVersion, SCHEMA_VERSION);
   assert.strictEqual(saved.settings.monthly_goal, 5);
   assert.strictEqual(getSettings(openDatabase({ path: file })).monthly_goal, 5);
 });
 
-test("Datei aus Schema 3 wird ohne Ziel auf Schema 4 gehoben, Angaben bleiben", t => {
+test("Datei aus Schema 3 wird ohne Ziel auf die aktuelle Version gehoben, Angaben bleiben", t => {
   const dir = makeTempDir(t);
   const file = path.join(dir, "apptracker.json");
   fs.writeFileSync(file, JSON.stringify({
@@ -129,7 +129,7 @@ test("Datei aus Schema 3 wird ohne Ziel auf Schema 4 gehoben, Angaben bleiben", 
   }));
   const db = openDatabase({ path: file });
   assert.strictEqual(db.recovery, null);
-  assert.strictEqual(db.state.meta.schemaVersion, 4);
+  assert.strictEqual(db.state.meta.schemaVersion, SCHEMA_VERSION);
   assert.deepStrictEqual(getSettings(db), { applicant_name: "Max", customer_number: "123", bg_number: null, monthly_goal: null });
 });
 

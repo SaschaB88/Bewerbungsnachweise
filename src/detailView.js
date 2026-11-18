@@ -19,6 +19,7 @@ const {
   RESULT_OPTIONS,
   optionLabel,
 } = require("./applicationFields");
+const { statusLabel } = require("./statusWorkflow");
 
 const HTML_ESCAPES = {
   "&": "&amp;",
@@ -136,15 +137,24 @@ function renderBody(data) {
       "</tbody></table>"
     : "<p>No activities.</p>";
 
+  // Statusverlauf (Review Punkt 8), neueste Änderung zuerst.
+  const history = (Array.isArray(a.status_history) ? a.status_history : []).slice().reverse();
+  const historyHtml = history.length
+    ? "<table><thead><tr><th>Datum</th><th>Von</th><th>Nach</th></tr></thead><tbody>" +
+      history.map(h => `<tr><td>${formatDate(h.at)}</td><td>${escapeHtml(h.from ? statusLabel(h.from) : "–")}</td><td>${escapeHtml(statusLabel(h.to))}</td></tr>`).join("") +
+      "</tbody></table>"
+    : "<p>Noch keine Statusänderungen erfasst.</p>";
+
   return `<div class="grid">` +
     `<div><div class="label">Company</div><div class="value">${escapeHtml(a.company)}</div></div>` +
     `<div><div class="label">Role</div><div class="value">${escapeHtml(a.role)}</div></div>` +
-    `<div><div class="label">Status</div><div class="value"><span class="badge">${escapeHtml(a.status)}</span>${a.archived ? ' <span class="badge">Archiviert</span>' : ""}</div></div>` +
+    `<div><div class="label">Status</div><div class="value"><span class="badge">${escapeHtml(statusLabel(a.status))}</span>${a.archived ? ' <span class="badge">Archiviert</span>' : ""}</div></div>` +
     `<div><div class="label">URL</div><div class="value">${a.url ? linkOrText(a.url, "link") : ""}</div></div>` +
     `<div class="full"><div class="label">Notes</div><div class="value prewrap">${escapeHtml(a.notes)}</div></div>` +
     `<div class="full"><div class="label">Tags</div><div class="value">${escapeHtml(tags)}</div></div>` +
     `</div>` +
     `<div class="panel"><div class="label">Nachweis und Details</div><div class="grid" style="margin-top:8px">${renderProofFields(a)}</div></div>` +
+    `<div class="panel"><div class="label">Statusverlauf</div>${historyHtml}</div>` +
     `<div class="panel"><div class="label">Contacts</div>${contactsHtml}</div>` +
     `<div class="panel"><div class="label">Activities</div>${actsHtml}</div>`;
 }

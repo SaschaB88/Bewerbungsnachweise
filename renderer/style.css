@@ -157,13 +157,23 @@ label { color: var(--muted); font-size: 13px; }
 button, input, select, textarea, a { pointer-events: auto; }
 
 .badge { display: inline-block; padding: 4px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); background: var(--surface); }
-.status-Geplant { color: var(--muted); }
-.status-Beworben { background: rgba(110,168,254,0.18); border-color: rgba(110,168,254,0.35); color: #bcd7ff; }
-.status-Vorstellungsgespräch { background: rgba(155,140,255,0.18); border-color: rgba(155,140,255,0.35); color: #d5ceff; }
-.status-Angebot { background: rgba(69,212,131,0.18); border-color: rgba(69,212,131,0.35); color: #c7f2dc; }
-.status-Eingestellt { background: rgba(69,212,131,0.24); border-color: rgba(69,212,131,0.45); color: #d9f7e8; font-weight: 600; }
-.status-Abgelehnt { background: rgba(255,107,107,0.18); border-color: rgba(255,107,107,0.35); color: #ffd3d3; }
-.status-Zurückgestellt { background: rgba(247,185,85,0.18); border-color: rgba(247,185,85,0.35); color: #ffe6c7; }
+/* Status nach stabilem Schlüssel (src/statusWorkflow.js) */
+.status-planned { color: var(--muted); }
+.status-applied { background: rgba(110,168,254,0.18); border-color: rgba(110,168,254,0.35); color: #bcd7ff; }
+.status-acknowledged { background: rgba(110,200,254,0.18); border-color: rgba(110,200,254,0.35); color: #c4ecff; }
+.status-interview { background: rgba(155,140,255,0.18); border-color: rgba(155,140,255,0.35); color: #d5ceff; }
+.status-offer { background: rgba(69,212,131,0.18); border-color: rgba(69,212,131,0.35); color: #c7f2dc; }
+.status-hired { background: rgba(69,212,131,0.24); border-color: rgba(69,212,131,0.45); color: #d9f7e8; font-weight: 600; }
+.status-rejected { background: rgba(255,107,107,0.18); border-color: rgba(255,107,107,0.35); color: #ffd3d3; }
+.status-withdrawn { background: rgba(200,200,210,0.12); border-color: rgba(200,200,210,0.3); color: #d8dbe3; }
+.status-no_response { background: rgba(160,160,175,0.12); border-color: rgba(160,160,175,0.3); color: #b9bdc9; font-style: italic; }
+.status-on_hold { background: rgba(247,185,85,0.18); border-color: rgba(247,185,85,0.35); color: #ffe6c7; }
+/* Schnelländerung in der Tabelle: Badge als Auswahlfeld */
+.status-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.status-select { appearance: auto; cursor: pointer; font: inherit; font-size: 12px; max-width: 190px; }
+.status-select:disabled { opacity: 0.6; cursor: progress; }
+.status-select option { background: var(--bg-2); color: var(--text); font-style: normal; }
+.btn-hint { padding: 2px 8px; font-size: 11px; border-style: dashed; }
 
 .link { color: var(--accent); text-decoration: none; }
 .link:hover { text-decoration: underline; }

@@ -2,6 +2,7 @@
 
 Verwalte deine Bewerbungen lokal, schnell und sicher:
 - Bewerbungen mit Status, Notizen und Links anlegen
+- Status direkt in der Tabelle ändern; jeder Wechsel landet mit Datum im Statusverlauf
 - Kontakte pro Bewerbung verwalten; Aktivitäten erfassen
 - React-Oberfläche (Vite) + Electron-Shell; JSON-Datei als Datenspeicher
 

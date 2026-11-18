@@ -9,6 +9,14 @@ const {
   getApplicationFieldOptions,
   localDayString,
 } = require("./applicationFields");
+const {
+  STATUS_KEYS,
+  DEFAULT_STATUS,
+  toStatusKey,
+  normalizeStatusHistory,
+  statusChange,
+  getStatusOptions,
+} = require("./statusWorkflow");
 
 // Version des Dateiformats. Jede Änderung an der Struktur erhöht sie und bekommt
 // einen Migrationsschritt in migrateState().
@@ -18,7 +26,9 @@ const {
 //   3: Einstellungen (settings) mit Name, Kunden- und BG-Nummer für den
 //      Nachweis-Export
 //   4: Einstellung monthly_goal (Mindestzahl Bewerbungen pro Monat)
-const SCHEMA_VERSION = 4;
+//   5: Status als stabiler Schlüssel ("applied" statt "Beworben") und
+//      Statushistorie status_history [{ from, to, at }] je Bewerbung
+const SCHEMA_VERSION = 5;
 
 // Persönliche Angaben für die Kopfzeile des Nachweises (Text).
 const TEXT_SETTINGS_FIELDS = Object.freeze(["applicant_name", "customer_number", "bg_number"]);
@@ -65,15 +75,18 @@ function normalizeSettings(raw) {
   return out;
 }
 
-const allowedStatuses = [
-  "Geplant",
-  "Beworben",
-  "Vorstellungsgespräch",
-  "Angebot",
-  "Eingestellt",
-  "Abgelehnt",
-  "Zurückgestellt",
-];
+// Gültige Status-Schlüssel; Bezeichnungen in src/statusWorkflow.js.
+const allowedStatuses = STATUS_KEYS;
+
+// Prüft einen Status aus Formular/IPC. Akzeptiert Schlüssel und deutsche
+// Bezeichnungen, liefert immer den Schlüssel.
+function parseStatus(value) {
+  const key = toStatusKey(value);
+  if (!key) {
+    throw new Error(`Invalid status '${typeof value === "string" ? value.trim() : value}'. Allowed: ${allowedStatuses.join(", ")}`);
+  }
+  return key;
+}
 
 const DEFAULT_STATE = Object.freeze({
   meta: {
@@ -168,13 +181,17 @@ function migrateState(state, fromVersion) {
     // Bewerbungen ist es die beste Schätzung des Bewerbungsdatums; geplante
     // Bewerbungen bleiben ohne Datum.
     for (const app of state.applications) {
-      if (!app.applied_at && app.status !== "Geplant" && app.created_at) {
+      if (!app.applied_at && app.status !== "planned" && app.created_at) {
         app.applied_at = localDayString(new Date(app.created_at));
       }
     }
   }
   // 3 und 4: settings kommt aus buildState() (fehlende Werte sind null),
   // weitere Schritte sind nicht nötig.
+  // 5: normalizeApplicationRow() übersetzt die deutschen Statuswerte in
+  // Schlüssel. Die Historie bleibt für Altdaten leer: wann ein Status gesetzt
+  // wurde, ist nicht bekannt, und ein geschätztes Datum würde Kennzahlen wie
+  // "Tage bis Antwort" verfälschen.
 }
 
 function backupPath(filePath, index) {
@@ -251,10 +268,11 @@ function normalizeApplicationRow(row) {
     id: Number(row.id) > 0 ? Number(row.id) : 0,
     company: typeof row.company === "string" ? row.company : "",
     role: typeof row.role === "string" ? row.role : null,
-    status: allowedStatuses.includes(row.status) ? row.status : "Geplant",
+    status: toStatusKey(row.status) || DEFAULT_STATUS,
     url: typeof row.url === "string" && row.url ? row.url : null,
     notes: typeof row.notes === "string" && row.notes ? row.notes : null,
     ...normalizeApplicationFields(row),
+    status_history: normalizeStatusHistory(row.status_history),
     created_at: createdAt,
     updated_at: normalizeDate(row.updated_at || createdAt),
   };
@@ -443,7 +461,7 @@ function seedSampleData(db) {
   const app = createApplication(db, {
     company: "OpenAI",
     role: "Software Engineer",
-    status: "Beworben",
+    status: "applied",
     url: "https://openai.com/careers",
     notes: "Exciting opportunity",
     applied_at: localDayString(),
@@ -478,10 +496,9 @@ function createApplication(db, input = {}) {
   const company = typeof input.company === "string" ? input.company.trim() : "";
   if (!company) throw new Error("'company' is required");
   const role = typeof input.role === "string" ? input.role.trim() : "";
-  const status = typeof input.status === "string" ? input.status.trim() : "Geplant";
-  if (!allowedStatuses.includes(status)) {
-    throw new Error(`Invalid status '${status}'. Allowed: ${allowedStatuses.join(", ")}`);
-  }
+  const status = input.status === undefined || input.status === null || input.status === ""
+    ? DEFAULT_STATUS
+    : parseStatus(input.status);
   const url = typeof input.url === "string" ? input.url.trim() : "";
   if (url && !isValidHttpUrl(url)) {
     throw new Error("Invalid URL: must start with http(s) and be absolute");
@@ -490,7 +507,8 @@ function createApplication(db, input = {}) {
   const extra = parseApplicationFields(input, true);
   applyClosedAtDefault(extra, null, input);
   const id = nextId(db.state, "Application");
-  const now = new Date().toISOString();
+  const nowDate = new Date();
+  const now = nowDate.toISOString();
   const row = {
     id,
     company,
@@ -499,6 +517,7 @@ function createApplication(db, input = {}) {
     url: url || null,
     notes: notes || null,
     ...extra,
+    status_history: [statusChange(null, status, nowDate)],
     created_at: now,
     updated_at: now,
   };
@@ -515,7 +534,13 @@ function listApplications(db) {
       if (a.created_at === b.created_at) return b.id - a.id;
       return new Date(b.created_at) - new Date(a.created_at);
     })
-    .map(row => ({ ...row }));
+    .map(copyApplication);
+}
+
+// Kopie ohne gemeinsame Referenzen, damit Aufrufer den Zustand nicht
+// versehentlich verändern.
+function copyApplication(row) {
+  return { ...row, status_history: (row.status_history || []).map(entry => ({ ...entry })) };
 }
 
 function deleteApplication(db, id) {
@@ -570,11 +595,10 @@ function updateApplication(db, id, patch = {}) {
     }
   }
   if (Object.prototype.hasOwnProperty.call(patch, "status")) {
-    const status = typeof patch.status === "string" ? patch.status.trim() : "";
-    if (!allowedStatuses.includes(status)) {
-      throw new Error(`Invalid status '${status}'. Allowed: ${allowedStatuses.join(", ")}`);
-    }
+    const status = parseStatus(patch.status);
     if (status !== app.status) {
+      if (!Array.isArray(app.status_history)) app.status_history = [];
+      app.status_history.push(statusChange(app.status, status));
       app.status = status;
       changed = true;
     }
@@ -905,7 +929,7 @@ function getApplicationFull(db, id) {
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(row => ({ ...row }));
   return {
-    application: { ...application },
+    application: copyApplication(application),
     contacts,
     activities,
     tags,
@@ -972,6 +996,7 @@ function ensureJsonDb(db) {
 
 module.exports = {
   allowedStatuses,
+  getStatusOptions,
   SCHEMA_VERSION,
   getApplicationFieldOptions,
   BACKUP_COUNT,

@@ -11,11 +11,13 @@ contextBridge.exposeInMainWorld("api", {
       return { applications: 0, contacts: 0, activities: 0 };
     }
   },
-  getAllowedStatuses: async () => {
+  // [{ value, label }]; null, wenn der Main-Prozess nicht antwortet (der
+  // Renderer nutzt dann seine eingebaute Liste).
+  getStatusOptions: async () => {
     try {
-      return await ipcRenderer.invoke("get-allowed-statuses");
+      return await ipcRenderer.invoke("get-status-options");
     } catch {
-      return ["Geplant","Beworben","Vorstellungsgespräch","Angebot","Eingestellt","Abgelehnt","Zurückgestellt"];
+      return null;
     }
   },
   getApplicationFieldOptions: async () => {

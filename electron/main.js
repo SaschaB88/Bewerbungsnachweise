@@ -11,7 +11,8 @@ const { renderApplicationDetail, safeExternalUrl } = require("../src/detailView"
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, getStatusOptions, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
+const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
 
 let dbHandle = null;
 
@@ -128,14 +129,16 @@ app.whenReady().then(() => {
     return res;
   });
 
-  ipcMain.handle("get-allowed-statuses", async () => allowedStatuses);
+  ipcMain.handle("get-status-options", async () => getStatusOptions());
 
   ipcMain.handle("get-application-field-options", async () => getApplicationFieldOptions());
 
   ipcMain.handle("list-applications", async () => {
     if (!dbHandle) return [];
     const rows = await listApplications(dbHandle);
-    return rows;
+    // Hinweis "Keine Rückmeldung?" für Bewerbungen, die seit Wochen auf
+    // eine Antwort warten.
+    return annotateNoResponseSuggestions(rows, listActivities(dbHandle));
   });
 
   ipcMain.handle("list-contacts", async () => {
