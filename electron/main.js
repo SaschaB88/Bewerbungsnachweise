@@ -3,7 +3,7 @@
 // Main process for Electron. This file is used when running via Electron.
 // It won't run in our tests or fallback path.
 
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const path = require("node:path");
 const { dashboardData, renderDashboard } = require("../src/dashboard");
 const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses } = require("../src/db");
@@ -45,6 +45,34 @@ function createWindow() {
     const dataUrl = "data:text/html;charset=UTF-8," + encodeURIComponent(html);
     win.loadURL(dataUrl);
   }
+  return win;
+}
+
+// Informiert den Nutzer, wenn die Datenbankdatei beim Start nicht lesbar war.
+function notifyDatabaseRecovery(win) {
+  const recovery = dbHandle && dbHandle.recovery;
+  if (!recovery) return;
+  const lines = [`Die Datei apptracker.json konnte nicht gelesen werden (${recovery.error}).`];
+  if (recovery.corruptCopyPath) {
+    lines.push("", "Die beschädigte Datei wurde gesichert unter:", recovery.corruptCopyPath);
+  }
+  if (recovery.restoredFrom) {
+    lines.push("", "Die Daten wurden aus dem letzten gültigen Backup wiederhergestellt:", recovery.restoredFrom);
+  } else if (recovery.readOnly) {
+    lines.push("", "Die Datei konnte nicht gesichert werden. Speichern ist deaktiviert, damit nichts überschrieben wird.");
+  } else {
+    lines.push("", "Es wurde kein gültiges Backup gefunden. Die App startet mit einer leeren Datenbank.");
+  }
+  const options = {
+    type: "warning",
+    title: "Bewerbungsdaten",
+    message: "Probleme beim Laden der Bewerbungsdaten",
+    detail: lines.join("\n"),
+    buttons: ["OK"],
+  };
+  const show = () => dialog.showMessageBox(win, options).catch(() => {});
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", show);
+  else show();
 }
 
 app.whenReady().then(() => {
@@ -167,7 +195,8 @@ app.whenReady().then(() => {
     }
   });
 
-  createWindow();
+  const mainWindow = createWindow();
+  notifyDatabaseRecovery(mainWindow);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

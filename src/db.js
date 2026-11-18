@@ -49,34 +49,91 @@ function resolveDbPath(preferredPath) {
   return path.join(dataDir, "apptracker.json");
 }
 
+const BACKUP_COUNT = 5;
+
+// Liest und validiert eine Datenbankdatei. Wirft bei leerer, unlesbarer oder
+// strukturell ungültiger Datei, damit der Aufrufer die Datei sichern kann,
+// statt sie beim nächsten Speichern stillschweigend zu überschreiben.
+function parseStateFile(filePath) {
+  const raw = fs.readFileSync(filePath, "utf8");
+  if (!raw.trim()) throw new Error("Datei ist leer");
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Datei enthält kein gültiges Datenbankobjekt");
+  }
+  return buildState(parsed);
+}
+
+function buildState(parsed) {
+  const state = deepCloneState();
+  if (parsed.meta && typeof parsed.meta === "object") {
+    state.meta = {
+      nextApplicationId: Number(parsed.meta.nextApplicationId) > 0 ? Number(parsed.meta.nextApplicationId) : 1,
+      nextContactId: Number(parsed.meta.nextContactId) > 0 ? Number(parsed.meta.nextContactId) : 1,
+      nextActivityId: Number(parsed.meta.nextActivityId) > 0 ? Number(parsed.meta.nextActivityId) : 1,
+      nextTagId: Number(parsed.meta.nextTagId) > 0 ? Number(parsed.meta.nextTagId) : 1,
+    };
+  }
+  if (Array.isArray(parsed.applications)) state.applications = parsed.applications.map(normalizeApplicationRow).filter(Boolean);
+  if (Array.isArray(parsed.contacts)) state.contacts = parsed.contacts.map(normalizeContactRow).filter(Boolean);
+  if (Array.isArray(parsed.activities)) state.activities = parsed.activities.map(normalizeActivityRow).filter(Boolean);
+  if (Array.isArray(parsed.tags)) state.tags = parsed.tags.map(normalizeTagRow).filter(Boolean);
+  if (Array.isArray(parsed.applicationTags)) state.applicationTags = parsed.applicationTags.map(normalizeApplicationTagRow).filter(Boolean);
+  ensureSequencesCoverExistingRows(state);
+  return state;
+}
+
+function backupPath(filePath, index) {
+  return `${filePath}.bak${index}`;
+}
+
+function timestampForFileName(date = new Date()) {
+  return date.toISOString().replace(/[:.]/g, "-");
+}
+
+// Sichert eine beschädigte Datei unter einem eindeutigen Namen neben dem Original.
+function preserveCorruptFile(filePath) {
+  let target = `${filePath}.corrupt-${timestampForFileName()}`;
+  let suffix = 1;
+  while (fs.existsSync(target)) target = `${filePath}.corrupt-${timestampForFileName()}-${suffix++}`;
+  fs.copyFileSync(filePath, target);
+  return target;
+}
+
+// Lädt den Zustand. Rückgabe: { state, recovery }.
+// recovery ist null im Normalfall, sonst ein Objekt mit Details für die UI:
+//   { error, corruptCopyPath, restoredFrom, readOnly }
 function loadState(filePath) {
   if (!filePath || !fs.existsSync(filePath)) {
-    return deepCloneState();
+    return { state: deepCloneState(), recovery: null };
   }
   try {
-    const raw = fs.readFileSync(filePath, "utf8");
-    if (!raw.trim()) return deepCloneState();
-    const parsed = JSON.parse(raw);
-    const state = deepCloneState();
-    if (parsed && typeof parsed === "object") {
-      if (parsed.meta && typeof parsed.meta === "object") {
-        state.meta = {
-          nextApplicationId: Number(parsed.meta.nextApplicationId) > 0 ? Number(parsed.meta.nextApplicationId) : 1,
-          nextContactId: Number(parsed.meta.nextContactId) > 0 ? Number(parsed.meta.nextContactId) : 1,
-          nextActivityId: Number(parsed.meta.nextActivityId) > 0 ? Number(parsed.meta.nextActivityId) : 1,
-          nextTagId: Number(parsed.meta.nextTagId) > 0 ? Number(parsed.meta.nextTagId) : 1,
-        };
-      }
-      if (Array.isArray(parsed.applications)) state.applications = parsed.applications.map(normalizeApplicationRow);
-      if (Array.isArray(parsed.contacts)) state.contacts = parsed.contacts.map(normalizeContactRow);
-      if (Array.isArray(parsed.activities)) state.activities = parsed.activities.map(normalizeActivityRow);
-      if (Array.isArray(parsed.tags)) state.tags = parsed.tags.map(normalizeTagRow);
-      if (Array.isArray(parsed.applicationTags)) state.applicationTags = parsed.applicationTags.map(normalizeApplicationTagRow);
+    return { state: parseStateFile(filePath), recovery: null };
+  } catch (err) {
+    const recovery = {
+      error: err && err.message ? err.message : String(err),
+      corruptCopyPath: null,
+      restoredFrom: null,
+      readOnly: false,
+    };
+    try {
+      recovery.corruptCopyPath = preserveCorruptFile(filePath);
+    } catch {
+      // Ohne Sicherungskopie darf die Originaldatei nicht überschrieben werden.
+      recovery.readOnly = true;
     }
-    ensureSequencesCoverExistingRows(state);
-    return state;
-  } catch {
-    return deepCloneState();
+    for (let i = 1; i <= BACKUP_COUNT; i++) {
+      const candidate = backupPath(filePath, i);
+      if (!fs.existsSync(candidate)) continue;
+      try {
+        const state = parseStateFile(candidate);
+        recovery.restoredFrom = candidate;
+        return { state, recovery };
+      } catch {
+        // nächstes Backup versuchen
+      }
+    }
+    return { state: deepCloneState(), recovery };
   }
 }
 
@@ -165,10 +222,80 @@ function ensureSequencesCoverExistingRows(state) {
   }
 }
 
+// Rotiert die Backups: .bak1 ist das jüngste, .bak{BACKUP_COUNT} das älteste.
+// Nur eine gültige Hauptdatei wird übernommen, damit kaputte Stände nie ein
+// gutes Backup verdrängen.
+function rotateBackups(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  try {
+    parseStateFile(filePath);
+  } catch {
+    return;
+  }
+  const oldest = backupPath(filePath, BACKUP_COUNT);
+  if (fs.existsSync(oldest)) fs.rmSync(oldest, { force: true });
+  for (let i = BACKUP_COUNT - 1; i >= 1; i--) {
+    const from = backupPath(filePath, i);
+    if (fs.existsSync(from)) fs.renameSync(from, backupPath(filePath, i + 1));
+  }
+  fs.copyFileSync(filePath, backupPath(filePath, 1));
+}
+
+function renameWithRetry(from, to) {
+  // Unter Windows kann ein Virenscanner die Zieldatei kurz sperren (EPERM/EBUSY).
+  let lastErr;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (!["EPERM", "EBUSY", "EACCES"].includes(err.code)) break;
+      const until = Date.now() + 20 * (attempt + 1);
+      while (Date.now() < until) { /* kurz warten */ }
+    }
+  }
+  throw lastErr;
+}
+
+// Schreibt atomar: erst in eine temporäre Datei (inkl. fsync), dann per rename
+// über die Zieldatei. Ein Absturz mitten im Schreiben hinterlässt so nie eine
+// halbe apptracker.json.
+function writeFileAtomic(filePath, payload) {
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  let fd;
+  try {
+    fd = fs.openSync(tmpPath, "w");
+    fs.writeFileSync(fd, payload, "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    renameWithRetry(tmpPath, filePath);
+  } catch (err) {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch { /* ignore */ }
+    }
+    try { fs.rmSync(tmpPath, { force: true }); } catch { /* ignore */ }
+    throw err;
+  }
+}
+
 function persist(db) {
   if (!db || db.memory) return;
+  if (db.readOnly) {
+    throw new Error(
+      "Die Datenbankdatei ist beschädigt und konnte nicht gesichert werden. " +
+      "Speichern ist deaktiviert, damit keine Daten verloren gehen."
+    );
+  }
+  // Einmal pro Sitzung (vor dem ersten Schreiben) ein Backup des letzten
+  // gültigen Stands anlegen.
+  if (!db.backupRotated) {
+    rotateBackups(db.path);
+    db.backupRotated = true;
+  }
   const payload = JSON.stringify(db.state, null, 2);
-  fs.writeFileSync(db.path, payload, "utf8");
+  writeFileAtomic(db.path, payload);
 }
 
 function nextId(state, key) {
@@ -182,12 +309,15 @@ function nextId(state, key) {
 function openDatabase(options = {}) {
   const memory = Boolean(options.memory);
   const targetPath = memory ? null : resolveDbPath(options.path);
-  const state = loadState(targetPath);
+  const { state, recovery } = loadState(targetPath);
   return {
     driverType: "json",
     memory,
     path: targetPath,
     state,
+    recovery,
+    readOnly: Boolean(recovery && recovery.readOnly),
+    backupRotated: false,
   };
 }
 
@@ -636,6 +766,7 @@ function ensureJsonDb(db) {
 
 module.exports = {
   allowedStatuses,
+  BACKUP_COUNT,
   resolveDbPath,
   openDatabase,
   seedSampleData,

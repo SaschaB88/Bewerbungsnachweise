@@ -28,6 +28,9 @@ Hinweis: Um den Konsolen‑Fallback explizit zu erzwingen, kannst du folgendes a
 - Treiber: JSON-Datei (kein SQLite).
 - Standardpfad: `./data/apptracker.json`.
 - Unter Electron: Speicherung im `userData`‑Verzeichnis der App (z. B. `%APPDATA%/...`).
+- Schreiben ist atomar (Temp-Datei + Umbenennen), ein Absturz hinterlässt keine halbe Datei.
+- Backups: Vor dem ersten Speichern jeder Sitzung wird der letzte gültige Stand als `apptracker.json.bak1` gesichert; ältere rücken bis `.bak5` nach.
+- Ist `apptracker.json` beim Start unlesbar, wird sie als `apptracker.json.corrupt-<Zeitstempel>` gesichert, die Daten werden aus dem jüngsten gültigen Backup geladen und die App zeigt einen Hinweis.
 - Initialisieren/Seed:
   - `npm run db:migrate` – legt die JSON‑Datei (falls nötig) an.
   - `npm run db:seed` – füllt Beispieldaten ein.
