@@ -1,4 +1,4 @@
-﻿# Bewerbungs-Cockpit
+# Bewerbungs-Cockpit
 
 Verwalte deine Bewerbungen lokal, schnell und sicher:
 - Bewerbungen mit Status, Notizen und Links anlegen
