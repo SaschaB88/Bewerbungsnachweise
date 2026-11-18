@@ -194,7 +194,7 @@ Ab hier geht es um den Quellcode. Zum Benutzen der App brauchst du diesen Teil n
 ### Technik
 - Oberfläche: React (Vite), Desktop-Hülle: Electron
 - Datenspeicher: eine JSON-Datei, keine Datenbank und keine nativen Module
-- Tests: eingebauter Test-Runner von Node.js (`node --test`)
+- Tests: eingebauter Test-Runner von Node.js (`node --test`) für die Logik, Vitest + Testing Library für die React-Formulare, Playwright für einen E2E-Rundgang durch die Electron-App
 
 ### Voraussetzungen
 - Node.js (die Release-Builds laufen mit Node 24) und npm
@@ -203,7 +203,10 @@ Ab hier geht es um den Quellcode. Zum Benutzen der App brauchst du diesen Teil n
 ### Befehle
 ```
 npm install              # Abhängigkeiten installieren
-npm test                 # Tests ausführen
+npm test                 # Logik- und Formular-Tests (test:unit + test:ui)
+npm run test:unit        # nur node --test (test/)
+npm run test:ui          # nur Vitest (renderer/__tests__/)
+npm run test:e2e         # Oberfläche bauen, dann Playwright-Rundgang (e2e/)
 
 npm run dev              # Vite-Dev-Server nur für die Oberfläche
 npm run start:electron   # Electron-Fenster starten (vorher build:renderer, sonst Ersatzseite)
@@ -218,6 +221,8 @@ npm run db:seed          # Beispieldaten einfügen
 Konsolen-Fallback erzwingen: `node -e "require('./src/boot').boot({forceFallback:true})"`
 
 Entwicklungsläufe (`electron .`) verwenden einen eigenen Datenordner mit der Endung `-dev`, damit Testdaten nicht in der Datenbank der installierten App landen.
+
+Der E2E-Rundgang startet die App jedes Mal mit einem frischen Datenordner im Temp-Verzeichnis (Umgebungsvariable `BEWERBUNGS_COCKPIT_USER_DATA`, wirkt nur ungepackt) und löscht ihn danach. Echte Daten und das `-dev`-Profil bleiben unberührt. Falls Electron nach `npm install` nicht entpackt ist (z. B. unter neueren Node-Versionen), einmal `node node_modules/electron/install.js` ausführen.
 
 ### Projektaufbau
 - `electron/main.js`: Fenster, IPC, Datenzugriff, Erinnerungs-Timer, PDF-Export, Dokumentablage
@@ -234,7 +239,9 @@ Entwicklungsläufe (`electron .`) verwenden einen eigenen Datenordner mit der En
 - `src/csvImport.js`: CSV-Import (UTF-8/Windows-1252, `;`/`,`/Tab), Spaltenzuordnung über Überschriften, Vorschau mit Probelauf, Import als Transaktion (`runInTransaction` in `src/db.js`)
 - `src/boot.js`, `src/dashboard.js`: Startlogik und Ersatzseite, falls `dist/` nicht gebaut ist
 - `scripts/`: Start, Migration, Seed
-- `test/`: Tests
+- `test/`: Tests für die Logik (`node --test`)
+- `renderer/__tests__/`: Komponententests der Formulare (Vitest, jsdom, `window.api` gemockt)
+- `e2e/`: Playwright-Rundgang durch die Electron-App mit eigenem Testprofil
 - `db/schema.sql`: nur noch historisch, wird nicht verwendet
 
 ### Branches, Versionen und Releases

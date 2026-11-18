@@ -2167,7 +2167,7 @@ function AddApplicationForm({ onCreated, onCancel, tagOptions = [] }) {
       <div className="form-grid">
         <div className="form-row">
           <label htmlFor="new-app-company">Unternehmen*:</label>
-          <input id="new-app-company" autoFocusplaceholder="z. B. OpenAI" name="company" value={form.company} onChange={onChange} list="company-options-new" autoComplete="off" required />
+          <input id="new-app-company" autoFocus placeholder="z. B. OpenAI" name="company" value={form.company} onChange={onChange} list="company-options-new" autoComplete="off" required />
           <CompanyDatalist id="company-options-new" />
         </div>
         <div className="form-row">
@@ -2789,3 +2789,6 @@ function ContactMail({ value }) {
   const mail = safeMailto(value)
   return mail ? <a className="link" href={mail}>{value}</a> : <span>{value}</span>
 }
+
+// Für die Komponententests (renderer/__tests__); die App selbst nutzt nur den Default-Export.
+export { AddApplicationForm, EditApplicationForm, ContactForm, CompanyForm, ActivityForm }
