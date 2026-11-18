@@ -88,6 +88,9 @@ contextBridge.exposeInMainWorld("api", {
   updateSettings: async (patch) => {
     return await ipcRenderer.invoke("update-settings", patch);
   },
+  getMonthlyGoal: async () => {
+    return await ipcRenderer.invoke("get-monthly-goal");
+  },
   getProofPreview: async (period) => {
     return await ipcRenderer.invoke("get-proof-preview", period);
   },

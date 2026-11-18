@@ -81,6 +81,99 @@ function Card({ label, value }) {
   )
 }
 
+// Monatsziel (Review Punkt 7): Fortschrittsbalken für die Mindestzahl an
+// Bewerbungen im laufenden Monat. Zählung und Text kommen aus
+// src/monthlyGoal.js im Main-Prozess.
+function MonthlyGoalPanel() {
+  const [progress, setProgress] = useState(null)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState(null)
+
+  async function load() {
+    try {
+      const p = await window.api?.getMonthlyGoal?.()
+      if (p) setProgress(p)
+    } catch {}
+  }
+
+  useEffect(() => {
+    load()
+    const onStatsChanged = () => { load() }
+    window.addEventListener('statsChanged', onStatsChanged)
+    return () => window.removeEventListener('statsChanged', onStatsChanged)
+  }, [])
+
+  function startEdit() {
+    setDraft(progress?.goal ? String(progress.goal) : '')
+    setError(null)
+    setEditing(true)
+  }
+
+  async function save(e) {
+    e.preventDefault()
+    setError(null)
+    try {
+      await window.api.updateSettings({ monthly_goal: draft.trim() })
+      setEditing(false)
+      await load()
+    } catch (err) {
+      const msg = err?.message || String(err)
+      setError(msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
+
+  if (!progress) return null
+  const hasGoal = progress.goal !== null
+
+  return (
+    <section className="panel goal-panel" style={{ marginTop: 16 }}>
+      <div className="goal-header">
+        <div>
+          <h2 className="panel-title">Monatsziel</h2>
+          <p className="panel-subtitle">{progress.text}</p>
+        </div>
+        {!editing && (
+          <button type="button" className="btn btn-ghost" onClick={startEdit}>{hasGoal ? 'Ziel ändern' : 'Ziel festlegen'}</button>
+        )}
+      </div>
+      {hasGoal && (
+        <div
+          className={`goal-bar${progress.reached ? ' reached' : ''}`}
+          role="progressbar"
+          aria-label={`Monatsziel ${progress.monthLabel}`}
+          aria-valuemin={0}
+          aria-valuemax={progress.goal}
+          aria-valuenow={Math.min(progress.count, progress.goal)}
+          aria-valuetext={progress.text}
+        >
+          <div className="goal-bar-fill" style={{ width: `${progress.percent}%` }} />
+        </div>
+      )}
+      {editing && (
+        <form className="goal-form" onSubmit={save}>
+          <label htmlFor="monthly-goal-input">Bewerbungen pro Monat:</label>
+          <input
+            id="monthly-goal-input"
+            type="number"
+            min="0"
+            max="999"
+            step="1"
+            value={draft}
+            onChange={e => setDraft(e.target.value)}
+            placeholder="z. B. 5"
+            autoFocus
+          />
+          <button type="submit" className="btn btn-primary">Speichern</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>Abbrechen</button>
+          <span className="goal-hint">Leer oder 0 entfernt das Ziel.</span>
+        </form>
+      )}
+      {error && <p className="form-error">{error}</p>}
+    </section>
+  )
+}
+
 function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
   return (
     <>
@@ -97,6 +190,7 @@ function DashboardView({ stats, showForm, setShowForm, notice, onCreated }) {
         <Card label="Kontakte" value={stats.contacts} />
         <Card label="Aktivitäten" value={stats.activities} />
       </section>
+      <MonthlyGoalPanel />
       {showForm && (
         <section style={{ marginTop: 20 }}>
           <div className="panel">

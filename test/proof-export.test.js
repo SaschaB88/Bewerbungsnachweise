@@ -183,9 +183,9 @@ test("PDF-HTML zeigt einen Hinweis bei leerem Zeitraum", () => {
 
 test("Einstellungen: Standard leer, speichern, leeren und validieren", () => {
   const db = openDatabase({ memory: true });
-  assert.deepStrictEqual(getSettings(db), { applicant_name: null, customer_number: null, bg_number: null });
+  assert.deepStrictEqual(getSettings(db), { applicant_name: null, customer_number: null, bg_number: null, monthly_goal: null });
   assert.deepStrictEqual(updateSettings(db, { applicant_name: "  Max  ", unknown: "x" }), { changes: 1 });
-  assert.deepStrictEqual(getSettings(db), { applicant_name: "Max", customer_number: null, bg_number: null });
+  assert.deepStrictEqual(getSettings(db), { applicant_name: "Max", customer_number: null, bg_number: null, monthly_goal: null });
   assert.deepStrictEqual(updateSettings(db, { applicant_name: "Max" }), { changes: 0 });
   updateSettings(db, { applicant_name: "" });
   assert.strictEqual(getSettings(db).applicant_name, null);
@@ -200,13 +200,13 @@ test("Einstellungen werden gespeichert und überleben einen Neustart", t => {
   updateSettings(db, { applicant_name: "Max", customer_number: "123", bg_number: "BG9" });
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.strictEqual(saved.meta.schemaVersion, SCHEMA_VERSION);
-  assert.deepStrictEqual(saved.settings, { applicant_name: "Max", customer_number: "123", bg_number: "BG9" });
+  assert.deepStrictEqual(saved.settings, { applicant_name: "Max", customer_number: "123", bg_number: "BG9", monthly_goal: null });
   const reopened = openDatabase({ path: file });
-  assert.deepStrictEqual(getSettings(reopened), { applicant_name: "Max", customer_number: "123", bg_number: "BG9" });
+  assert.deepStrictEqual(getSettings(reopened), { applicant_name: "Max", customer_number: "123", bg_number: "BG9", monthly_goal: null });
 });
 
-test("Datei aus Schema 2 wird ohne Einstellungen auf Schema 3 gehoben", t => {
-  assert.strictEqual(SCHEMA_VERSION, 3);
+test("Datei aus Schema 2 wird ohne Einstellungen auf das aktuelle Schema gehoben", t => {
+  assert.ok(SCHEMA_VERSION >= 3);
   const dir = makeTempDir(t);
   const file = path.join(dir, "apptracker.json");
   fs.writeFileSync(file, JSON.stringify({
@@ -216,7 +216,7 @@ test("Datei aus Schema 2 wird ohne Einstellungen auf Schema 3 gehoben", t => {
   }));
   const db = openDatabase({ path: file });
   assert.strictEqual(db.recovery, null);
-  assert.strictEqual(db.state.meta.schemaVersion, 3);
-  assert.deepStrictEqual(getSettings(db), { applicant_name: null, customer_number: null, bg_number: null });
+  assert.strictEqual(db.state.meta.schemaVersion, SCHEMA_VERSION);
+  assert.deepStrictEqual(getSettings(db), { applicant_name: null, customer_number: null, bg_number: null, monthly_goal: null });
   assert.strictEqual(buildProofReport(listApplications(db), NOVEMBER, getSettings(db)).rows.length, 1);
 });

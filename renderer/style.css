@@ -69,6 +69,15 @@ p { color: var(--muted); margin: 0; }
 .kpi-label { color: var(--muted); font-size: 13px; }
 .kpi-icon { font-size: 18px; opacity: 0.9; }
 
+/* Monatsziel im Dashboard */
+.goal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 6px 12px; }
+.goal-bar { height: 12px; margin: 0 6px 8px; border-radius: 999px; background: var(--surface-strong); overflow: hidden; }
+.goal-bar-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 240ms ease; }
+.goal-bar.reached .goal-bar-fill { background: var(--success); }
+.goal-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 4px 6px 8px; }
+.goal-form input { width: 100px; }
+.goal-hint { color: var(--muted); font-size: 12px; }
+
 .panel-header { padding: 8px 6px 12px; }
 .panel-title { margin: 0; font-size: 18px; letter-spacing: .2px; }
 .panel-subtitle { margin: 2px 0 0; color: var(--muted); font-size: 13px; }

@@ -17,11 +17,17 @@ const {
 //      updated_at und archived
 //   3: Einstellungen (settings) mit Name, Kunden- und BG-Nummer für den
 //      Nachweis-Export
-const SCHEMA_VERSION = 3;
+//   4: Einstellung monthly_goal (Mindestzahl Bewerbungen pro Monat)
+const SCHEMA_VERSION = 4;
 
-// Persönliche Angaben für die Kopfzeile des Nachweises.
-const SETTINGS_FIELDS = Object.freeze(["applicant_name", "customer_number", "bg_number"]);
+// Persönliche Angaben für die Kopfzeile des Nachweises (Text).
+const TEXT_SETTINGS_FIELDS = Object.freeze(["applicant_name", "customer_number", "bg_number"]);
+// Ganzzahlige Einstellungen. monthly_goal: Monatsziel aus Kooperationsplan bzw.
+// Eingliederungsvereinbarung, null = kein Ziel.
+const NUMBER_SETTINGS_FIELDS = Object.freeze(["monthly_goal"]);
+const SETTINGS_FIELDS = Object.freeze([...TEXT_SETTINGS_FIELDS, ...NUMBER_SETTINGS_FIELDS]);
 const MAX_SETTING_LENGTH = 200;
+const MAX_MONTHLY_GOAL = 999;
 
 function emptySettings() {
   const out = {};
@@ -29,12 +35,32 @@ function emptySettings() {
   return out;
 }
 
+// Liefert eine Ganzzahl 1..MAX_MONTHLY_GOAL, null für "leer" und undefined für
+// einen ungültigen Wert. Akzeptiert Zahlen und Ziffern-Strings (Formularfeld).
+function parseGoal(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (!/^\d+$/.test(trimmed)) return undefined;
+    value = Number(trimmed);
+  }
+  if (typeof value !== "number" || !Number.isInteger(value)) return undefined;
+  if (value === 0) return null;
+  if (value < 0 || value > MAX_MONTHLY_GOAL) return undefined;
+  return value;
+}
+
 function normalizeSettings(raw) {
   const out = emptySettings();
   if (!raw || typeof raw !== "object") return out;
-  for (const name of SETTINGS_FIELDS) {
+  for (const name of TEXT_SETTINGS_FIELDS) {
     const value = raw[name];
     if (typeof value === "string" && value.trim()) out[name] = value.trim().slice(0, MAX_SETTING_LENGTH);
+  }
+  for (const name of NUMBER_SETTINGS_FIELDS) {
+    const value = parseGoal(raw[name]);
+    out[name] = value === undefined ? null : value;
   }
   return out;
 }
@@ -147,7 +173,8 @@ function migrateState(state, fromVersion) {
       }
     }
   }
-  // 3: settings kommt leer aus buildState(), weitere Schritte sind nicht nötig.
+  // 3 und 4: settings kommt aus buildState() (fehlende Werte sind null),
+  // weitere Schritte sind nicht nötig.
 }
 
 function backupPath(filePath, index) {
@@ -896,7 +923,7 @@ function updateSettings(db, patch = {}) {
   if (!patch || typeof patch !== "object") throw new Error("Invalid settings");
   const current = normalizeSettings(db.state.settings);
   const next = { ...current };
-  for (const name of SETTINGS_FIELDS) {
+  for (const name of TEXT_SETTINGS_FIELDS) {
     if (!Object.prototype.hasOwnProperty.call(patch, name)) continue;
     const value = patch[name];
     if (value !== null && value !== undefined && typeof value !== "string") {
@@ -905,6 +932,14 @@ function updateSettings(db, patch = {}) {
     const trimmed = typeof value === "string" ? value.trim() : "";
     if (trimmed.length > MAX_SETTING_LENGTH) throw new Error(`'${name}' is too long`);
     next[name] = trimmed || null;
+  }
+  for (const name of NUMBER_SETTINGS_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(patch, name)) continue;
+    const value = parseGoal(patch[name]);
+    if (value === undefined) {
+      throw new Error(`Das Monatsziel muss eine ganze Zahl zwischen 1 und ${MAX_MONTHLY_GOAL} sein.`);
+    }
+    next[name] = value;
   }
   const changed = SETTINGS_FIELDS.some(name => next[name] !== current[name]);
   db.state.settings = next;
@@ -959,6 +994,7 @@ module.exports = {
   deleteActivity,
   getApplicationFull,
   SETTINGS_FIELDS,
+  MAX_MONTHLY_GOAL,
   getSettings,
   updateSettings,
 };

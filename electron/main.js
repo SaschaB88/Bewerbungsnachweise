@@ -9,6 +9,7 @@ const fs = require("node:fs");
 const { dashboardData, renderDashboard } = require("../src/dashboard");
 const { renderApplicationDetail, safeExternalUrl } = require("../src/detailView");
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
+const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
 const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
 
@@ -222,6 +223,13 @@ app.whenReady().then(() => {
   ipcMain.handle("update-settings", async (_evt, patch) => {
     if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return updateSettings(dbHandle, patch || {});
+  });
+
+  // Monatsziel fürs Dashboard: Fortschritt im laufenden Kalendermonat.
+  ipcMain.handle("get-monthly-goal", async () => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const progress = computeMonthlyGoal(listApplications(dbHandle), getSettings(dbHandle).monthly_goal);
+    return { ...progress, text: monthlyGoalText(progress) };
   });
 
   // Vorschau für die Nachweis-Seite: dieselben Zeilen wie im Export.
