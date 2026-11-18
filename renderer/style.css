@@ -236,3 +236,167 @@ button, input, select, textarea, a { pointer-events: auto; }
 /* Nachweis-Seite */
 .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 .proof-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+/* Suche, Filter, Sortierung und Tags (Review Punkt 11) */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 6px 6px 4px; }
+.filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
+.filter-field.filter-search { flex: 1 1 260px; }
+.filter-field.filter-check { min-width: 0; padding-bottom: 8px; }
+.filter-field.filter-check label { display: inline-flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
+.filter-field.filter-check input { width: auto; }
+.filter-summary { display: flex; align-items: center; gap: 12px; padding: 8px 6px 2px; color: var(--muted); font-size: 13px; min-height: 30px; }
+.filter-empty { padding: 16px 6px; }
+.th-sort { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
+.th-sort:hover, .th-sort:focus-visible { color: var(--text); }
+.tag-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; line-height: 1.5; border: 1px solid rgba(110,168,254,0.35); background: rgba(110,168,254,0.12); color: var(--text); cursor: pointer; font-family: inherit; }
+.tag:hover, .tag:focus-visible { background: rgba(110,168,254,0.24); }
+.tag-suggestion { border-style: dashed; background: transparent; color: var(--muted); }
+
+/* Detailseite als Seitenpanel (Review Punkt 12) */
+.drawer-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,0.4); backdrop-filter: blur(2px); display: flex; justify-content: flex-end; }
+.drawer { width: min(720px, calc(100vw - 80px)); height: 100%; overflow-y: auto; background: linear-gradient(180deg, #161a24 0%, #121620 100%); border-left: 1px solid var(--border); box-shadow: -20px 0 48px rgba(0,0,0,0.45); padding: 20px 22px 32px; }
+.drawer-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; position: sticky; top: -20px; margin: -20px -22px 12px; padding: 20px 22px 12px; background: #161a24; border-bottom: 1px solid var(--border); z-index: 1; }
+.drawer-heading h2 { margin: 0; font-size: 22px; overflow-wrap: anywhere; }
+.drawer-content { display: flex; flex-direction: column; gap: 14px; }
+.detail-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.detail-form { margin: 0; }
+.detail-section { border-top: 1px solid var(--border); padding-top: 12px; }
+.detail-section-title { margin: 0 0 10px; font-size: 14px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+.detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.detail-field.full { grid-column: 1 / -1; }
+.detail-label { color: var(--muted); font-size: 12px; }
+.detail-value { font-weight: 600; overflow-wrap: anywhere; }
+.detail-contacts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.detail-contact { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: rgba(255,255,255,0.02); }
+.detail-contact-name { font-weight: 600; }
+.detail-contact-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.detail-subtitle { margin: 14px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.detail-related { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+/* Firmen und Kontakte (Review Punkt 13) */
+.link-button { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-align: left; }
+.link-list { display: flex; flex-direction: column; gap: 2px; }
+.checkbox-list { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.checkbox-list legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
+.checkbox-list label { display: inline-flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
+.checkbox-list input { width: auto; }
+.detail-contact-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.tag-static { cursor: default; }
+
+/* Dokumente pro Bewerbung (Review Punkt 14) */
+.document-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.document-attach select { width: auto; }
+.detail-documents { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.detail-documents select { width: auto; font-size: 12px; padding: 2px 6px; }
+.detail-document-name { overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.detail-document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.document-problems { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+.document-ad-text textarea { width: 100%; box-sizing: border-box; }
+.badge-warning { color: var(--warning); border-color: var(--warning); font-weight: 600; }
+.prewrap { white-space: pre-wrap; }
+
+.timeline { list-style: none; margin: 0; padding: 0 0 0 6px; position: relative; }
+.timeline::before { content: ""; position: absolute; left: 11px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+.timeline-item { position: relative; display: flex; gap: 12px; padding: 0 0 12px; }
+.timeline-dot { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; background: var(--surface-strong); border: 2px solid var(--muted); position: relative; z-index: 1; }
+.timeline-status .timeline-dot { border-color: var(--accent-2); }
+.timeline-activity .timeline-dot { border-color: var(--accent); }
+.timeline-applied .timeline-dot, .timeline-closed .timeline-dot { border-color: var(--success); }
+.timeline-deadline .timeline-dot, .timeline-follow_up .timeline-dot { border-color: var(--warning); }
+.timeline-item.is-upcoming .timeline-dot { background: var(--warning); }
+.timeline-body { min-width: 0; flex: 1; }
+.timeline-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.timeline-title { font-weight: 600; overflow-wrap: anywhere; }
+.timeline-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.timeline-detail { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+
+/* Relative Datumsangabe neben dem Datum (Review P4) */
+.date-relative { color: var(--muted); font-size: 12px; white-space: nowrap; }
+time { white-space: nowrap; }
+
+/* Toasts statt Textzeile für Rückmeldungen (Review P4) */
+.toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 40px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); border-left: 4px solid var(--success); background: #1b2030; color: var(--text); box-shadow: 0 10px 28px rgba(0,0,0,0.35); animation: toast-in 160ms ease-out; }
+.toast-info { border-left-color: var(--accent); }
+.toast-error { border-left-color: var(--danger); }
+.toast-message { flex: 1; overflow-wrap: anywhere; }
+.toast-close { background: none; border: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.toast-close:hover, .toast-close:focus-visible { color: var(--text); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+/* Leere Zustände mit Call-to-Action (Review P4) */
+.empty-state { text-align: center; padding: 28px 16px; border: 1px dashed var(--border); border-radius: 14px; background: var(--surface); }
+.empty-state-title { font-size: 18px; margin: 0 0 6px; }
+.empty-state-text { max-width: 520px; margin: 0 auto; }
+.empty-state-actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+/* Formulare als Dialog (Review P4) */
+.modal { max-height: calc(100vh - 48px); overflow-y: auto; }
+.modal:focus { outline: none; }
+.modal-wide { width: 860px; }
+.modal .panel-header { margin-bottom: 12px; }
+
+/* Barrierefreiheit (Review P4): sichtbarer Tastaturfokus */
+.btn:focus-visible, .nav-item:focus-visible, .link-button:focus-visible, .link:focus-visible, .tag:focus-visible, .th-sort:focus-visible, .toast-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row-link { color: inherit; font-weight: 600; }
+.row-link:hover { color: var(--accent); }
+
+/* Design-Umschalter in der Seitenleiste (Review P4) */
+.theme-switcher { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); display: grid; gap: 6px; }
+.theme-switcher select { padding: 6px 10px; }
+
+:root { color-scheme: dark; }
+
+/* Helles Design (Review P4, optional) */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fb;
+  --bg-2: #eef1f7;
+  --surface: rgba(15, 23, 42, 0.04);
+  --surface-strong: rgba(15, 23, 42, 0.14);
+  --text: #1b2333;
+  --muted: #5b6577;
+  --border: rgba(15, 23, 42, 0.14);
+  --accent: #2f6fdb;
+  --accent-2: #6b5ce7;
+  --success: #1f9d5b;
+  --warning: #b7791f;
+  --danger: #d64545;
+}
+:root[data-theme="light"] body { background: linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%); }
+:root[data-theme="light"] .card,
+:root[data-theme="light"] .panel,
+:root[data-theme="light"] .sidebar { background: #ffffff; box-shadow: 0 6px 18px rgba(15,23,42,0.06); }
+:root[data-theme="light"] .card:hover { box-shadow: 0 10px 24px rgba(15,23,42,0.1); }
+:root[data-theme="light"] input,
+:root[data-theme="light"] select,
+:root[data-theme="light"] textarea { background-color: #ffffff; }
+:root[data-theme="light"] select option { color: var(--text); background-color: #ffffff; }
+:root[data-theme="light"] input:focus,
+:root[data-theme="light"] select:focus,
+:root[data-theme="light"] textarea:focus { box-shadow: 0 0 0 3px rgba(47,111,219,0.2); }
+:root[data-theme="light"] .btn-primary { color: #ffffff; }
+:root[data-theme="light"] .btn-danger { background: var(--danger); color: #ffffff; }
+:root[data-theme="light"] .table th { background: rgba(15,23,42,0.03); }
+:root[data-theme="light"] .table tr:hover td { background: rgba(15,23,42,0.02); }
+:root[data-theme="light"] .row-clickable:hover td { background: rgba(47,111,219,0.06); }
+:root[data-theme="light"] .nav-item.active { background: rgba(47,111,219,0.08); }
+:root[data-theme="light"] .modal-backdrop,
+:root[data-theme="light"] .drawer-backdrop { background: rgba(15,23,42,0.3); }
+:root[data-theme="light"] .modal { background: #ffffff; box-shadow: 0 20px 48px rgba(15,23,42,0.2); }
+:root[data-theme="light"] .drawer { background: #ffffff; box-shadow: -20px 0 48px rgba(15,23,42,0.18); }
+:root[data-theme="light"] .drawer-header { background: #ffffff; }
+:root[data-theme="light"] .detail-contact { background: rgba(15,23,42,0.02); }
+:root[data-theme="light"] .toast { background: #ffffff; box-shadow: 0 10px 28px rgba(15,23,42,0.18); }
+:root[data-theme="light"] .tag { border-color: rgba(47,111,219,0.35); background: rgba(47,111,219,0.08); }
+:root[data-theme="light"] .status-applied { color: #1d4f9e; }
+:root[data-theme="light"] .status-acknowledged { color: #11607f; }
+:root[data-theme="light"] .status-interview { color: #4a3cb8; }
+:root[data-theme="light"] .status-offer,
+:root[data-theme="light"] .status-hired { color: #13663b; }
+:root[data-theme="light"] .status-rejected { color: #a12b2b; }
+:root[data-theme="light"] .status-withdrawn,
+:root[data-theme="light"] .status-no_response { color: #4a5262; }
+:root[data-theme="light"] .status-on_hold { color: #7a4d0b; }

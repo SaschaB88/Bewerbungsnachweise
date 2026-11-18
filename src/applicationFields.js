@@ -47,6 +47,7 @@ const RESULT_OPTIONS = Object.freeze([
 ]);
 
 const MAX_TEXT_LENGTH = 2000;
+const MAX_LONG_TEXT_LENGTH = 50000;
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -87,13 +88,13 @@ function optionValues(options) {
 
 // Feldbeschreibungen: parse() prüft Eingaben aus Formular/IPC streng und wirft
 // bei ungültigen Werten, normalize() bereinigt gespeicherte Werte nachsichtig.
-function textField() {
+function textField(maxLength = MAX_TEXT_LENGTH) {
   return {
     parse(value, name) {
       if (value === null || value === undefined) return null;
       if (typeof value !== "string") throw new Error(`Invalid value for '${name}'`);
       const trimmed = value.trim();
-      if (trimmed.length > MAX_TEXT_LENGTH) throw new Error(`'${name}' is too long`);
+      if (trimmed.length > maxLength) throw new Error(`'${name}' is too long`);
       return trimmed || null;
     },
     normalize(value) {
@@ -168,6 +169,9 @@ const APPLICATION_FIELDS = Object.freeze({
   // Fristen und Erinnerungen (Review Punkt 9)
   deadline: dayField(),
   follow_up_at: dayField(),
+  // Kopierter Text der Stellenanzeige (Review Punkt 14), falls die Anzeige
+  // offline geht. Länger als die übrigen Textfelder.
+  job_ad_text: textField(MAX_LONG_TEXT_LENGTH),
 });
 
 const APPLICATION_FIELD_NAMES = Object.freeze(Object.keys(APPLICATION_FIELDS));

@@ -6,17 +6,21 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
-const { dashboardData, renderDashboard } = require("../src/dashboard");
-const { renderApplicationDetail, safeExternalUrl } = require("../src/detailView");
+const { dashboardData, renderDashboard, PRODUCT_NAME } = require("../src/dashboard");
+const { safeExternalUrl, safeContactLink } = require("../src/htmlSafety");
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { computeDashboardStats, dashboardStatsView } = require("../src/dashboardStats");
 const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, getStatusOptions, getApplicationFieldOptions, getSettings, updateSettings } = require("../src/db");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, linkContactToApplication, unlinkContactFromApplication, listCompanies, createCompany, updateCompany, deleteCompany, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getActivityTypeOptions, getApplicationFieldOptions, getSettings, updateSettings, getDocumentKinds, updateDocument } = require("../src/db");
+const { documentsRoot, ALLOWED_EXTENSIONS } = require("../src/documentStore");
+const { attachDocuments, documentFilePath, removeDocument, removeApplication, withFileStatus } = require("../src/documentService");
 const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
 const { collectReminders, groupReminders, dueForNotification, notificationContent, buildIcs, icsFileName } = require("../src/reminders");
 
 let dbHandle = null;
+// Ablage für Dokumente pro Bewerbung (Review Punkt 14): <userData>/documents
+let documentsDir = null;
 
 // Erinnerungen (Review Punkt 9): beim Start und danach stündlich prüfen.
 const REMINDER_CHECK_MS = 60 * 60 * 1000;
@@ -73,7 +77,7 @@ function createWindow() {
       nodeIntegration: false,
       preload: path.join(__dirname, "../preload/index.js"),
     },
-    title: "Application Tracker",
+    title: PRODUCT_NAME,
   });
 
   // If React build exists, load it; otherwise use fallback HTML
@@ -82,7 +86,9 @@ function createWindow() {
     require("node:fs").accessSync(distIndex);
     win.loadFile(distIndex);
   } catch {
-    const html = renderDashboard(dashboardData());
+    let stats = null;
+    try { stats = dbHandle ? getStats(dbHandle) : null; } catch {}
+    const html = renderDashboard(dashboardData(stats));
     const dataUrl = "data:text/html;charset=UTF-8," + encodeURIComponent(html);
     win.loadURL(dataUrl);
   }
@@ -114,7 +120,7 @@ function notifyDatabaseRecovery(win) {
   }
   const options = {
     type: "warning",
-    title: "Bewerbungsdaten",
+    title: PRODUCT_NAME,
     message: "Probleme beim Laden der Bewerbungsdaten",
     detail: lines.join("\n"),
     buttons: ["OK"],
@@ -135,7 +141,7 @@ app.on("web-contents-created", (_evt, contents) => {
   });
   contents.on("will-navigate", (event, url) => {
     event.preventDefault();
-    const safe = safeExternalUrl(url) || (/^mailto:/i.test(url) ? url : null);
+    const safe = safeExternalUrl(url) || safeContactLink(url);
     if (safe) shell.openExternal(safe).catch(() => {});
   });
 });
@@ -145,6 +151,7 @@ app.whenReady().then(() => {
   try {
     const userDbPath = path.join(app.getPath("userData"), "apptracker.json");
     dbHandle = openDatabase({ path: userDbPath });
+    documentsDir = documentsRoot(app.getPath("userData"));
     // Beispieldaten nur in der Entwicklung; die ausgelieferte App startet leer.
     if (isDev) seedSampleData(dbHandle);
   } catch (err) {
@@ -165,6 +172,8 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("get-status-options", async () => getStatusOptions());
+
+  ipcMain.handle("get-activity-type-options", async () => getActivityTypeOptions());
 
   ipcMain.handle("get-application-field-options", async () => getApplicationFieldOptions());
 
@@ -201,6 +210,40 @@ app.whenReady().then(() => {
     return res;
   });
 
+  // Kontakt <-> Bewerbung (n:m, Review Punkt 13)
+  ipcMain.handle("link-contact", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return linkContactToApplication(dbHandle, payload && payload.contactId, payload && payload.applicationId);
+  });
+
+  ipcMain.handle("unlink-contact", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return unlinkContactFromApplication(dbHandle, payload && payload.contactId, payload && payload.applicationId);
+  });
+
+  // Firmen (Review Punkt 13)
+  ipcMain.handle("list-companies", async () => {
+    if (!dbHandle) return [];
+    return listCompanies(dbHandle);
+  });
+
+  ipcMain.handle("create-company", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return createCompany(dbHandle, payload || {});
+  });
+
+  ipcMain.handle("update-company", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    if (!payload || typeof payload.id === "undefined") throw new Error("Missing id");
+    const { id, ...patch } = payload;
+    return updateCompany(dbHandle, id, patch);
+  });
+
+  ipcMain.handle("delete-company", async (_evt, id) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return deleteCompany(dbHandle, id);
+  });
+
   ipcMain.handle("list-activities", async () => {
     if (!dbHandle) return [];
     return await listActivities(dbHandle);
@@ -235,7 +278,9 @@ app.whenReady().then(() => {
 
   ipcMain.handle("delete-application", async (_evt, id) => {
     if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
-    const res = await deleteApplication(dbHandle, id);
+    // Entfernt auch den Dokumentordner der Bewerbung.
+    const res = removeApplication(dbHandle, documentsDir, id);
+    if (res.fileError) console.error("Dokumentordner konnte nicht gelöscht werden:", res.fileError);
     return res;
   });
 
@@ -247,9 +292,64 @@ app.whenReady().then(() => {
     return res;
   });
 
+  // Verwendete Tags mit Anzahl (Review Punkt 11) für Filter und Vorschläge.
+  ipcMain.handle("list-tags", async () => {
+    if (!dbHandle) return [];
+    return listTags(dbHandle);
+  });
+
   ipcMain.handle("get-application-full", async (_evt, id) => {
     if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     const res = await getApplicationFull(dbHandle, id);
+    if (res) res.documents = withFileStatus(dbHandle, documentsDir, res.documents);
+    return res;
+  });
+
+  // Dokumente pro Bewerbung (Review Punkt 14). Der Renderer schickt nur IDs;
+  // Quelldateien wählt der Nutzer im Dialog des Main-Prozesses, Zielpfade
+  // entstehen in src/documentStore.js und werden dort geprüft.
+  ipcMain.handle("get-document-kinds", async () => getDocumentKinds());
+
+  ipcMain.handle("attach-documents", async (evt, payload) => {
+    if (!dbHandle || !documentsDir) throw new Error("Datenbank nicht initialisiert");
+    const applicationId = Number(payload && payload.applicationId);
+    if (!getApplicationFull(dbHandle, applicationId)) throw new Error("Bewerbung nicht gefunden");
+    const win = BrowserWindow.fromWebContents(evt.sender);
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: "Dokumente anhängen",
+      defaultPath: app.getPath("documents"),
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "Dokumente und Bilder", extensions: ALLOWED_EXTENSIONS.slice() }],
+    });
+    if (canceled || !filePaths || !filePaths.length) return { ok: false, reason: "canceled" };
+    const res = attachDocuments(dbHandle, documentsDir, { applicationId, kind: payload && payload.kind }, filePaths);
+    return { ok: res.added.length > 0, added: res.added, errors: res.errors };
+  });
+
+  ipcMain.handle("open-document", async (_evt, id) => {
+    if (!dbHandle || !documentsDir) throw new Error("Datenbank nicht initialisiert");
+    const full = documentFilePath(dbHandle, documentsDir, id);
+    const error = await shell.openPath(full);
+    if (error) throw new Error(`Die Datei konnte nicht geöffnet werden: ${error}`);
+    return { ok: true };
+  });
+
+  ipcMain.handle("show-document-in-folder", async (_evt, id) => {
+    if (!dbHandle || !documentsDir) throw new Error("Datenbank nicht initialisiert");
+    shell.showItemInFolder(documentFilePath(dbHandle, documentsDir, id));
+    return { ok: true };
+  });
+
+  ipcMain.handle("update-document", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    if (!payload || typeof payload.id === "undefined") throw new Error("Missing id");
+    return updateDocument(dbHandle, payload.id, { kind: payload.kind });
+  });
+
+  ipcMain.handle("delete-document", async (_evt, id) => {
+    if (!dbHandle || !documentsDir) throw new Error("Datenbank nicht initialisiert");
+    const res = removeDocument(dbHandle, documentsDir, id);
+    if (res.fileError) console.error("Dokument konnte nicht gelöscht werden:", res.fileError);
     return res;
   });
 
@@ -305,10 +405,6 @@ app.whenReady().then(() => {
     return { ok: true, path: filePath, count: report.rows.length };
   });
 
-  ipcMain.handle("open-application-window", async (_evt, id) => {
-    createApplicationDetailWindow(Number(id));
-    return { ok: true };
-  });
 
   ipcMain.handle("focus-window", async (evt) => {
     try {
@@ -405,35 +501,4 @@ async function renderPdf(html) {
   } finally {
     win.destroy();
   }
-}
-
-function createApplicationDetailWindow(appId) {
-  const win = new BrowserWindow({
-    width: 920,
-    height: 820,
-    minWidth: 720,
-    minHeight: 640,
-    center: true,
-    backgroundColor: "#0f1115",
-    title: `Application #${appId}`,
-    // Kein Preload: Das Detailfenster zeigt nur fertig gerendertes, escaptes
-    // HTML an und braucht keinen Zugriff auf window.api.
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  });
-
-  let html;
-  try {
-    const data = dbHandle ? getApplicationFull(dbHandle, appId) : null;
-    html = renderApplicationDetail(appId, data);
-  } catch (err) {
-    console.error("Detailansicht konnte nicht geladen werden:", err && err.message ? err.message : err);
-    html = renderApplicationDetail(appId, null, { error: true });
-  }
-  const dataUrl = "data:text/html;charset=UTF-8," + encodeURIComponent(html);
-  win.loadURL(dataUrl);
-  return win;
 }

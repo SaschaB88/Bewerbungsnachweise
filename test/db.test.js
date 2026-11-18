@@ -66,17 +66,18 @@ test("updateApplication updates fields and enforces rules", () => {
   expectThrow(() => updateApplication(db, app.id, { url: "ftp://example.com" }), /Invalid URL/);
 });
 
-test("deleteApplication cascades to contacts and activities", () => {
+test("deleteApplication removes activities but keeps contacts", () => {
   const db = makeDb();
   const app = createApplication(db, { company: "Acme" });
   createContact(db, { applicationId: app.id, name: "Max" });
-  createActivity(db, { applicationId: app.id, type: "Call" });
+  createActivity(db, { applicationId: app.id, type: "phone_interview" });
   const statsBefore = getStats(db);
   assert.deepStrictEqual(statsBefore, { applications: 1, contacts: 1, activities: 1 });
   const res = deleteApplication(db, app.id);
   assert.strictEqual(res.changes, 1);
   const statsAfter = getStats(db);
-  assert.deepStrictEqual(statsAfter, { applications: 0, contacts: 0, activities: 0 });
+  assert.deepStrictEqual(statsAfter, { applications: 0, contacts: 1, activities: 0 });
+  assert.deepStrictEqual(listContacts(db)[0].application_ids, []);
 });
 
 test("contact lifecycle with validation", () => {
@@ -89,7 +90,8 @@ test("contact lifecycle with validation", () => {
   assert.ok(created.id);
   let contacts = listContacts(db);
   assert.strictEqual(contacts.length, 1);
-  assert.strictEqual(contacts[0].application_company, "Acme");
+  assert.strictEqual(contacts[0].company_name, "Acme");
+  assert.deepStrictEqual(contacts[0].application_ids, [app.id]);
   const updateRes = updateContact(db, created.id, { email: "max@foo.com" });
   assert.strictEqual(updateRes.changes, 1);
   contacts = listContacts(db);
@@ -103,10 +105,10 @@ test("contact lifecycle with validation", () => {
 test("activity lifecycle with validation", () => {
   const db = makeDb();
   const app = createApplication(db, { company: "Acme" });
-  expectThrow(() => createActivity(db, { applicationId: 999, type: "Call" }), /Application not found/);
+  expectThrow(() => createActivity(db, { applicationId: 999, type: "phone_interview" }), /Application not found/);
   expectThrow(() => createActivity(db, { applicationId: app.id, type: "", date: "2024-01-01" }), /'type' is required/);
-  expectThrow(() => createActivity(db, { applicationId: app.id, type: "Call", date: "bad" }), /Invalid date/);
-  const created = createActivity(db, { applicationId: app.id, type: "Call", notes: "Initial" });
+  expectThrow(() => createActivity(db, { applicationId: app.id, type: "phone_interview", date: "bad" }), /Invalid date/);
+  const created = createActivity(db, { applicationId: app.id, type: "phone_interview", notes: "Initial" });
   assert.ok(created.id);
   let activities = listActivities(db);
   assert.strictEqual(activities.length, 1);
@@ -125,7 +127,7 @@ test("getApplicationFull returns related data", () => {
   const db = makeDb();
   const app = createApplication(db, { company: "Acme" });
   const contact = createContact(db, { applicationId: app.id, name: "Max" });
-  const activity = createActivity(db, { applicationId: app.id, type: "Call" });
+  const activity = createActivity(db, { applicationId: app.id, type: "phone_interview" });
   const result = getApplicationFull(db, app.id);
   assert.ok(result);
   assert.strictEqual(result.application.company, "Acme");
@@ -135,24 +137,25 @@ test("getApplicationFull returns related data", () => {
   assert.strictEqual(result.activities[0].id, activity.id);
 });
 
-test("getApplicationDeleteImpact counts only the application's own contacts and activities", () => {
+test("getApplicationDeleteImpact counts linked contacts and the application's activities", () => {
   const db = makeDb();
   const app = createApplication(db, { company: "Acme" });
   const other = createApplication(db, { company: "Beta" });
   createContact(db, { applicationId: app.id, name: "Max" });
   createContact(db, { applicationId: app.id, name: "Erika" });
-  createActivity(db, { applicationId: app.id, type: "Call" });
+  createActivity(db, { applicationId: app.id, type: "phone_interview" });
   createContact(db, { applicationId: other.id, name: "Fremd" });
-  createActivity(db, { applicationId: other.id, type: "Mail" });
-  assert.deepStrictEqual(getApplicationDeleteImpact(db, app.id), { contacts: 2, activities: 1 });
-  assert.deepStrictEqual(getApplicationDeleteImpact(db, createApplication(db, { company: "Leer" }).id), { contacts: 0, activities: 0 });
+  createActivity(db, { applicationId: other.id, type: "follow_up" });
+  assert.deepStrictEqual(getApplicationDeleteImpact(db, app.id), { contacts: 2, activities: 1, documents: 0 });
+  assert.deepStrictEqual(getApplicationDeleteImpact(db, createApplication(db, { company: "Leer" }).id), { contacts: 0, activities: 0, documents: 0 });
   assert.strictEqual(getApplicationDeleteImpact(db, 9999), null);
   expectThrow(() => getApplicationDeleteImpact(db, "abc"), /Invalid id/);
-  // The announced counts match what deleteApplication actually removes, and nothing else.
+  // Activities go with the application, linked contacts stay and only lose the link.
   const before = getStats(db);
   deleteApplication(db, app.id);
   const after = getStats(db);
-  assert.strictEqual(before.contacts - after.contacts, 2);
+  assert.strictEqual(before.contacts, after.contacts);
   assert.strictEqual(before.activities - after.activities, 1);
-  assert.deepStrictEqual(listContacts(db).map(c => c.name), ["Fremd"]);
+  assert.deepStrictEqual(listContacts(db).map(c => c.name).sort(), ["Erika", "Fremd", "Max"]);
+  assert.deepStrictEqual(listContacts(db).filter(c => c.application_ids.length).map(c => c.name), ["Fremd"]);
 });

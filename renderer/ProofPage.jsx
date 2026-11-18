@@ -1,14 +1,9 @@
 import React, { useEffect, useState } from 'react'
+import { userMessage } from '../src/userMessage.mjs'
 
 // Nachweis-Export (Review Punkt 6).
 // Vorschau, PDF und CSV kommen alle aus src/proofExport.js im Main-Prozess,
 // damit die Seite genau das zeigt, was auch exportiert wird.
-
-// Fehlermeldungen aus ipcRenderer.invoke tragen ein technisches Präfix.
-function ipcErrorMessage(err) {
-  const msg = err?.message || String(err)
-  return msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-}
 
 function dayString(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -56,7 +51,7 @@ export default function ProofPage() {
     if (!period.from || !period.to) { setReport(null); return }
     Promise.resolve(window.api?.getProofPreview?.(period))
       .then(r => { if (alive) setReport(r || null) })
-      .catch(err => { if (alive) { setReport(null); setPreviewError(ipcErrorMessage(err)) } })
+      .catch(err => { if (alive) { setReport(null); setPreviewError(userMessage(err)) } })
     return () => { alive = false }
   }, [period.from, period.to, reloadKey])
 
@@ -69,7 +64,7 @@ export default function ProofPage() {
       setTimeout(() => setSettingsNotice(null), 2500)
       setReloadKey(k => k + 1)
     } catch (err) {
-      setSettingsError(ipcErrorMessage(err))
+      setSettingsError(userMessage(err))
     }
   }
 
@@ -85,7 +80,7 @@ export default function ProofPage() {
         setExportError('Im gewählten Zeitraum gibt es keine Bewerbungen.')
       }
     } catch (err) {
-      setExportError(ipcErrorMessage(err))
+      setExportError(userMessage(err))
     } finally {
       setBusy(null)
     }

@@ -28,7 +28,6 @@ const {
   buildIcs,
   icsFileName,
 } = require("../src/reminders");
-const { renderApplicationDetail } = require("../src/detailView");
 
 // Mittwoch, 18.11.2026, 09:00 Ortszeit
 const NOW = new Date(2026, 10, 18, 9, 0);
@@ -59,7 +58,7 @@ function app(overrides) {
 }
 
 test("deadline und follow_up_at sind Datumsfelder, Schema 6", t => {
-  assert.strictEqual(SCHEMA_VERSION, 6);
+  assert.ok(SCHEMA_VERSION >= 6);
   const db = openDatabase({ path: path.join(makeTempDir(t), "apptracker.json") });
   const { id } = createApplication(db, { company: "Acme", deadline: "2026-11-30", follow_up_at: "2026-11-25" });
   let row = listApplications(db).find(a => a.id === id);
@@ -73,7 +72,7 @@ test("deadline und follow_up_at sind Datumsfelder, Schema 6", t => {
   assert.strictEqual(listApplications(db).find(a => a.id === other.id).deadline, null);
 });
 
-test("Altdaten aus Schema 5 bekommen leere Fristen und werden auf 6 gehoben", t => {
+test("Altdaten aus Schema 5 bekommen leere Fristen und werden auf die aktuelle Version gehoben", t => {
   const file = path.join(makeTempDir(t), "apptracker.json");
   fs.writeFileSync(file, JSON.stringify({
     meta: { schemaVersion: 5, nextApplicationId: 2, nextContactId: 1, nextActivityId: 1, nextTagId: 1 },
@@ -84,7 +83,7 @@ test("Altdaten aus Schema 5 bekommen leere Fristen und werden auf 6 gehoben", t 
   const row = listApplications(db)[0];
   assert.strictEqual(row.deadline, null);
   assert.strictEqual(row.follow_up_at, null);
-  assert.strictEqual(db.state.meta.schemaVersion, 6);
+  assert.strictEqual(db.state.meta.schemaVersion, SCHEMA_VERSION);
 });
 
 test("daysUntil und relativeDayText", () => {
@@ -240,15 +239,6 @@ test("ICS-Dateiname ohne verbotene Zeichen", () => {
   const name = icsFileName({ date: new Date(2026, 10, 20, 14, 0).toISOString() }, { company: 'A/B: "C" <D>' });
   assert.strictEqual(name, "Termin_AB_C_D_2026-11-20.ics");
   assert.strictEqual(icsFileName({ date: null }, null), "Termin_Termin_termin.ics");
-});
-
-test("Detailansicht zeigt Bewerbungsschluss und Nachfassen", () => {
-  const html = renderApplicationDetail(1, {
-    application: app({ deadline: "2026-11-30", follow_up_at: "2026-11-25" }),
-    contacts: [], activities: [], tags: [],
-  });
-  assert.match(html, /Bewerbungsschluss<\/div><div class="value">30\.11\.2026/);
-  assert.match(html, /Nachfassen am<\/div><div class="value">25\.11\.2026/);
 });
 
 test("End-to-End: Datenbank liefert Erinnerungen und Termine", t => {

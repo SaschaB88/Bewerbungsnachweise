@@ -20,6 +20,14 @@ contextBridge.exposeInMainWorld("api", {
       return null;
     }
   },
+  // [{ value, label }] der Aktivitätstypen; null wie bei getStatusOptions.
+  getActivityTypeOptions: async () => {
+    try {
+      return await ipcRenderer.invoke("get-activity-type-options");
+    } catch {
+      return null;
+    }
+  },
   getApplicationFieldOptions: async () => {
     try {
       return await ipcRenderer.invoke("get-application-field-options");
@@ -33,6 +41,14 @@ contextBridge.exposeInMainWorld("api", {
   listApplications: async () => {
     try {
       return await ipcRenderer.invoke("list-applications");
+    } catch {
+      return [];
+    }
+  },
+  // [{ id, name, count }] (Review Punkt 11)
+  listTags: async () => {
+    try {
+      return await ipcRenderer.invoke("list-tags");
     } catch {
       return [];
     }
@@ -52,6 +68,30 @@ contextBridge.exposeInMainWorld("api", {
   },
   deleteContact: async (id) => {
     return await ipcRenderer.invoke("delete-contact", id);
+  },
+  // Kontakt mit Bewerbung verknüpfen bzw. Verknüpfung lösen (Review Punkt 13)
+  linkContact: async (contactId, applicationId) => {
+    return await ipcRenderer.invoke("link-contact", { contactId, applicationId });
+  },
+  unlinkContact: async (contactId, applicationId) => {
+    return await ipcRenderer.invoke("unlink-contact", { contactId, applicationId });
+  },
+  // Firmen mit Anschrift (Review Punkt 13)
+  listCompanies: async () => {
+    try {
+      return await ipcRenderer.invoke("list-companies");
+    } catch {
+      return [];
+    }
+  },
+  createCompany: async (payload) => {
+    return await ipcRenderer.invoke("create-company", payload);
+  },
+  updateCompany: async (payload) => {
+    return await ipcRenderer.invoke("update-company", payload);
+  },
+  deleteCompany: async (id) => {
+    return await ipcRenderer.invoke("delete-company", id);
   },
   listActivities: async () => {
     try {
@@ -81,8 +121,28 @@ contextBridge.exposeInMainWorld("api", {
   getApplicationFull: async (id) => {
     return await ipcRenderer.invoke("get-application-full", id);
   },
-  openApplicationWindow: async (id) => {
-    return await ipcRenderer.invoke("open-application-window", id);
+  // Dokumente pro Bewerbung (Review Punkt 14): nur IDs, keine Pfade.
+  getDocumentKinds: async () => {
+    try {
+      return await ipcRenderer.invoke("get-document-kinds");
+    } catch {
+      return null;
+    }
+  },
+  attachDocuments: async (applicationId, kind) => {
+    return await ipcRenderer.invoke("attach-documents", { applicationId, kind });
+  },
+  openDocument: async (id) => {
+    return await ipcRenderer.invoke("open-document", id);
+  },
+  showDocumentInFolder: async (id) => {
+    return await ipcRenderer.invoke("show-document-in-folder", id);
+  },
+  updateDocument: async (payload) => {
+    return await ipcRenderer.invoke("update-document", payload);
+  },
+  deleteDocument: async (id) => {
+    return await ipcRenderer.invoke("delete-document", id);
   },
   getSettings: async () => {
     return await ipcRenderer.invoke("get-settings");

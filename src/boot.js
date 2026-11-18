@@ -10,7 +10,7 @@ function boot(options = {}) {
   const { forceFallback = false } = options;
 
   if (forceFallback) {
-    const html = renderDashboard(dashboardData());
+    const html = renderDashboard(dashboardData(null, { reason: "no-electron" }));
     console.log(html);
     return Promise.resolve({ mode: "fallback" });
   }
@@ -38,7 +38,7 @@ function boot(options = {}) {
   }
 
   // Fallback: no Electron available
-  const html = renderDashboard(dashboardData());
+  const html = renderDashboard(dashboardData(null, { reason: "no-electron" }));
   console.log(html);
   return Promise.resolve({ mode: "fallback" });
 }

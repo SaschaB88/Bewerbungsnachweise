@@ -183,7 +183,7 @@ function collectReminders(applications, activities = [], now = new Date()) {
       time,
       ...appInfo(app),
       activity_id: activity.id,
-      title: activity.type || KIND_LABELS.appointment,
+      title: activity.type_label || activity.type || KIND_LABELS.appointment,
     });
   }
 
@@ -287,17 +287,18 @@ function buildIcs(activity, application, now = new Date(), durationMinutes = DEF
   if (Number.isNaN(start.valueOf())) throw new Error("Aktivität ohne gültiges Datum");
   const end = new Date(start.valueOf() + durationMinutes * 60 * 1000);
   const app = application || {};
-  const summary = [activity.type || "Termin", app.company].filter(Boolean).join(": ");
+  const summary = [activity.type_label || activity.type || "Termin", app.company].filter(Boolean).join(": ");
   const description = [
     app.role ? `Stelle: ${app.role}` : "",
     app.url ? `Anzeige: ${app.url}` : "",
+    activity.participants ? `Teilnehmer: ${activity.participants}` : "",
     activity.notes || "",
   ].filter(Boolean).join("\n");
-  // Ort: Anschrift des Arbeitgebers, sonst der Arbeitsort.
+  // Ort: Ort/Link der Aktivität, sonst Anschrift des Arbeitgebers, sonst der Arbeitsort.
   const address = [app.employer_street, [app.employer_zip, app.employer_city].filter(Boolean).join(" ")]
     .filter(Boolean)
     .join(", ");
-  const location = address || app.location || "";
+  const location = activity.location || address || app.location || "";
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
