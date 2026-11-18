@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { userMessage } from '../src/userMessage.mjs'
-import { formatDay, formatDateTime } from '../src/dateFormat.mjs'
-import { useDataActions } from './DataStore.jsx'
+import { userMessage } from '../../src/userMessage.mjs'
+import { formatDay, formatDateTime } from '../../src/dateFormat.mjs'
+import { useDataActions } from '../DataStore.jsx'
+import { useStatusOptions } from '../hooks/options.js'
 
 // Datensicherung (Review: Backup, Import und Export).
 // Sicherung als JSON mit allen Dokumenten, Wiederherstellen daraus und
@@ -36,18 +37,12 @@ export default function DataPage({ toast = () => {} }) {
   const [restoreError, setRestoreError] = useState(null)
   const [csv, setCsv] = useState(null) // Vorschau aus dem Main-Prozess
   const [csvError, setCsvError] = useState(null)
-  const [statusOptions, setStatusOptions] = useState([])
+  const statusOptions = useStatusOptions()
   const restoreConfirmRef = useRef(null)
   const csvPreviewRef = useRef(null)
 
-  useEffect(() => {
-    let alive = true
-    Promise.resolve(window.api?.getStatusOptions?.())
-      .then(o => { if (alive && Array.isArray(o)) setStatusOptions(o) })
-      .catch(() => {})
-    // Eine offene Auswahl verfällt beim Verlassen der Seite.
-    return () => { alive = false; window.api?.cancelPendingImport?.() }
-  }, [])
+  // Eine offene Auswahl verfällt beim Verlassen der Seite.
+  useEffect(() => () => { window.api?.cancelPendingImport?.() }, [])
 
   // Nach dem Laden einer Auswahl den Fokus auf die Rückfrage setzen, damit
   // Tastatur- und Screenreader-Nutzer sie direkt erreichen.

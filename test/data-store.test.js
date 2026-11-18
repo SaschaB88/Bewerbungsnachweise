@@ -7,6 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { rendererFiles, rendererSource } = require("./rendererSource");
 
 const load = () => import("../src/dataStore.mjs");
 const read = (rel) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
@@ -107,7 +108,8 @@ test("Store: unbekannte Änderung fällt auf", async () => {
 });
 
 test("Renderer: kein globales statsChanged-Event mehr, Seiten lesen aus dem Store", () => {
-  const app = read("renderer/App.jsx");
+  // DataStore.jsx erwähnt das alte Event nur im Kommentar.
+  const app = rendererSource({ exclude: ["renderer/DataStore.jsx"] });
   assert.ok(!app.includes("statsChanged"), "statsChanged gefunden");
   assert.match(app, /<DataProvider>/);
   for (const name of ["applications", "contacts", "companies", "activities", "stats", "goal", "reminders"]) {
@@ -120,14 +122,14 @@ test("Renderer: kein globales statsChanged-Event mehr, Seiten lesen aus dem Stor
 });
 
 test("Fokus: keine Workarounds pro Button, keine nativen Dialoge im Renderer", () => {
-  const app = read("renderer/App.jsx");
+  const app = rendererSource();
   const main = read("electron/main.js");
   const preload = read("preload/index.js");
-  for (const [name, src] of [["App.jsx", app], ["main.js", main], ["preload", preload]]) {
+  for (const [name, src] of [["Renderer", app], ["main.js", main], ["preload", preload]]) {
     assert.ok(!/hardFocusReset|focusWindow|focus-window/.test(src), `${name}: alter Fokus-Workaround`);
   }
   // window.confirm/alert/prompt lösen unter Windows den Fokusverlust aus.
-  for (const rel of ["renderer/App.jsx", "renderer/ProofPage.jsx"]) {
+  for (const rel of rendererFiles()) {
     assert.ok(!/\b(window\.)?(confirm|alert|prompt)\(/.test(read(rel)), `${rel}: nativer Dialog`);
   }
   assert.ok(!/activeElement\.blur\(\)/.test(app), "blur-Workaround");

@@ -7,10 +7,11 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { rendererSource } = require("./rendererSource");
 
 const loadShortcuts = () => import("../src/shortcuts.mjs");
 const loadTrap = () => import("../src/focusTrap.mjs");
-const app = () => fs.readFileSync(path.join(__dirname, "..", "renderer", "App.jsx"), "utf8");
+const app = () => rendererSource();
 
 const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
 

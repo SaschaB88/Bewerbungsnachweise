@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { userMessage } from '../src/userMessage.mjs'
+import { userMessage } from '../../src/userMessage.mjs'
 
 // Nachweis-Export (Review Punkt 6).
 // Vorschau, PDF und CSV kommen alle aus src/proofExport.js im Main-Prozess,

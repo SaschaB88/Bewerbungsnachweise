@@ -227,9 +227,10 @@ Der E2E-Rundgang startet die App jedes Mal mit einem frischen Datenordner im Tem
 ### Projektaufbau
 - `electron/main.js`: Fenster, IPC, Datenzugriff, Erinnerungs-Timer, PDF-Export, Dokumentablage
 - `preload/index.js`: sichere Brücke zwischen Oberfläche und Main-Prozess (keine Node-APIs im Renderer)
-- `renderer/`: React-Oberfläche (`App.jsx`, `ProofPage.jsx`, `DataPage.jsx`, `style.css`)
+- `renderer/`: React-Oberfläche: `App.jsx` (Rahmen, Navigation, Tastenkürzel), `pages/` (eine Datei je Seite), `components/` (Dialog, Detailseite, Statusauswahl usw.), `forms/` (ein Formular je Datentyp, Anlegen und Bearbeiten gemeinsam), `hooks/` (Auswahllisten per IPC), `DataStore.jsx` (gemeinsamer Datenspeicher), `style.css`
 - `src/db.js`: JSON-Speicher mit atomarem Schreiben (Temp-Datei + Umbenennen), Backups `.bak1` bis `.bak5` und Wiederherstellung bei beschädigter Datei
-- `src/statusWorkflow.js`: Status und erlaubte Übergänge
+- `src/statusWorkflow.js`: Status und erlaubte Übergänge; die Statusliste selbst steht in `src/statusOptions.json` (auch Ersatzliste im Renderer)
+- `src/httpUrl.mjs`: eine Prüfung für http(s)-Links in Renderer und Main-Prozess
 - `src/reminders.js`: Fristen, „Als Nächstes“, Desktop-Benachrichtigungen, `.ics`-Export
 - `src/proofExport.js`: Nachweis als PDF (HTML für `printToPDF`) und CSV (Semikolon, UTF-8 mit BOM, Schutz vor CSV-Injection)
 - `src/dashboardStats.js`, `src/monthlyGoal.js`: Kennzahlen und Monatsziel

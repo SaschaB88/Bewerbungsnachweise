@@ -1,7 +1,7 @@
 import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
-import { AddApplicationForm, EditApplicationForm } from '../App.jsx'
+import ApplicationForm from '../forms/ApplicationForm.jsx'
 import { mockApi, renderForm } from './helpers.jsx'
 
 function today() {
@@ -12,7 +12,7 @@ function today() {
 describe('Formular „Neue Bewerbung“', () => {
   it('zeigt Platzhalter und fokussiert das Feld Unternehmen', async () => {
     mockApi()
-    renderForm(<AddApplicationForm />)
+    renderForm(<ApplicationForm />)
     const company = screen.getByLabelText('Unternehmen*:')
     expect(company).toHaveAttribute('placeholder', 'z. B. OpenAI')
     expect(company).toHaveFocus()
@@ -20,7 +20,7 @@ describe('Formular „Neue Bewerbung“', () => {
 
   it('verlangt ein Unternehmen und speichert dann nicht', async () => {
     const api = mockApi()
-    const { user } = renderForm(<AddApplicationForm />)
+    const { user } = renderForm(<ApplicationForm />)
     await user.type(screen.getByLabelText('Unternehmen*:'), '   ')
     await user.click(screen.getByRole('button', { name: 'Bewerbung speichern' }))
     expect(await screen.findByText('Unternehmen ist erforderlich')).toBeInTheDocument()
@@ -29,7 +29,7 @@ describe('Formular „Neue Bewerbung“', () => {
 
   it('lehnt eine URL ohne http(s) ab', async () => {
     const api = mockApi()
-    const { user } = renderForm(<AddApplicationForm />)
+    const { user } = renderForm(<ApplicationForm />)
     await user.type(screen.getByLabelText('Unternehmen*:'), 'Acme')
     const url = screen.getByLabelText('URL:')
     // Native Prüfung (type=url, pattern) abschalten, damit die eigene Prüfung greift.
@@ -43,7 +43,7 @@ describe('Formular „Neue Bewerbung“', () => {
   it('speichert Pflichtfelder, Tags und belegt beim Statuswechsel das Bewerbungsdatum vor', async () => {
     const api = mockApi()
     const onCreated = vi.fn()
-    const { user } = renderForm(<AddApplicationForm onCreated={onCreated} />)
+    const { user } = renderForm(<ApplicationForm onSaved={onCreated} />)
     // Statusliste kommt asynchron über die API.
     await screen.findByRole('option', { name: 'Beworben' })
 
@@ -71,7 +71,7 @@ describe('Formular „Neue Bewerbung“', () => {
 
   it('zeigt VV-Felder nur bei Vermittlungsvorschlag', async () => {
     const api = mockApi()
-    const { user } = renderForm(<AddApplicationForm />)
+    const { user } = renderForm(<ApplicationForm />)
     expect(screen.queryByLabelText('VV-Nummer:')).not.toBeInTheDocument()
     await user.click(screen.getByLabelText(/Vermittlungsvorschlag/))
     await user.type(screen.getByLabelText('VV-Nummer:'), 'VV-123')
@@ -87,7 +87,7 @@ describe('Formular „Neue Bewerbung“', () => {
         throw new Error("Error invoking remote method 'create-application': Error: 'company' is required")
       }),
     })
-    const { user } = renderForm(<AddApplicationForm />)
+    const { user } = renderForm(<ApplicationForm />)
     await user.type(screen.getByLabelText('Unternehmen*:'), 'Acme')
     await user.click(screen.getByRole('button', { name: 'Bewerbung speichern' }))
     const error = await screen.findByText(/Unternehmen/, { selector: '.form-error' })
@@ -104,7 +104,7 @@ describe('Formular „Bewerbung bearbeiten“', () => {
   it('sendet den Status nur, wenn er geändert wurde, und leert die Rolle', async () => {
     const api = mockApi()
     const onSaved = vi.fn()
-    const { user } = renderForm(<EditApplicationForm item={item} onSaved={onSaved} onCancel={() => {}} />)
+    const { user } = renderForm(<ApplicationForm item={item} onSaved={onSaved} onCancel={() => {}} />)
     expect(screen.getByLabelText('Unternehmen*:')).toHaveValue('Acme')
     expect(screen.getByLabelText('Tags (mit Komma trennen):')).toHaveValue('remote')
     await user.clear(screen.getByLabelText('Rolle:'))
@@ -117,7 +117,7 @@ describe('Formular „Bewerbung bearbeiten“', () => {
 
   it('sendet einen geänderten Status mit', async () => {
     const api = mockApi()
-    const { user } = renderForm(<EditApplicationForm item={item} onSaved={() => {}} onCancel={() => {}} />)
+    const { user } = renderForm(<ApplicationForm item={item} onSaved={() => {}} onCancel={() => {}} />)
     await screen.findByRole('option', { name: 'Absage erhalten' })
     await user.selectOptions(screen.getByLabelText('Status*:'), 'rejected')
     await user.click(screen.getByRole('button', { name: 'Änderungen speichern' }))
@@ -128,7 +128,7 @@ describe('Formular „Bewerbung bearbeiten“', () => {
   it('Abbrechen ruft onCancel und speichert nichts', async () => {
     const api = mockApi()
     const onCancel = vi.fn()
-    const { user } = renderForm(<EditApplicationForm item={item} onSaved={() => {}} onCancel={onCancel} />)
+    const { user } = renderForm(<ApplicationForm item={item} onSaved={() => {}} onCancel={onCancel} />)
     await user.click(screen.getByRole('button', { name: 'Abbrechen' }))
     expect(onCancel).toHaveBeenCalled()
     expect(api.updateApplication).not.toHaveBeenCalled()

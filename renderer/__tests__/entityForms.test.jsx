@@ -1,7 +1,9 @@
 import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
-import { ContactForm, CompanyForm, ActivityForm } from '../App.jsx'
+import ContactForm from '../forms/ContactForm.jsx'
+import CompanyForm from '../forms/CompanyForm.jsx'
+import ActivityForm from '../forms/ActivityForm.jsx'
 import { mockApi, renderForm } from './helpers.jsx'
 
 const applications = [
