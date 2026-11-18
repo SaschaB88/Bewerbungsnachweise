@@ -176,3 +176,40 @@ test("Kennzahlen aus der Datenbank: Statuswechsel landen in Quote und Antwortzei
   assert.strictEqual(s.planned, 1);
   assert.strictEqual(s.open, 2);
 });
+
+test("Zurückgezogen nach Eingestellt: zählt nicht mehr als eingestellt, Angebot bleibt", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apptracker-dash-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dbPath = path.join(dir, "db.json");
+  const db = openDatabase({ path: dbPath });
+  const { id } = createApplication(db, { company: "A", status: "applied", applied_at: "2026-11-10" });
+  for (const status of ["interview", "offer", "hired"]) updateApplication(db, id, { status });
+
+  const before = computeDashboardStats(listApplications(db), NOW);
+  assert.deepStrictEqual(before.funnel.map(f => f.count), [1, 1, 1, 1, 1]);
+
+  updateApplication(db, id, { status: "withdrawn" });
+  const reopened = openDatabase({ path: dbPath });
+  const [saved] = listApplications(reopened);
+  assert.strictEqual(saved.status, "withdrawn");
+  const after = computeDashboardStats([saved], NOW);
+  assert.deepStrictEqual(after.funnel.map(f => [f.key, f.count]), [
+    ["sent", 1],
+    ["response", 1],
+    ["interview", 1],
+    ["offer", 1],
+    ["hired", 0],
+  ]);
+  assert.strictEqual(after.open, 0);
+
+  // Zurück auf Eingestellt zählt wieder
+  updateApplication(reopened, id, { status: "hired" });
+  assert.strictEqual(computeDashboardStats(listApplications(reopened), NOW).funnel[4].count, 1);
+});
+
+test("Ergebnis Zusage, aber Status Zurückgezogen oder Absage: nicht eingestellt", () => {
+  for (const status of ["withdrawn", "rejected", "no_response"]) {
+    const s = computeDashboardStats([app(1, status, { applied_at: "2026-11-02", result: "offer_accepted" })], NOW);
+    assert.strictEqual(s.funnel[4].count, 0, status);
+  }
+});

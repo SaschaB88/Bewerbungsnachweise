@@ -15,7 +15,10 @@
 //
 // Ob eine Bewerbung eine Stufe erreicht hat, ergibt sich aus dem aktuellen
 // Status, der Statushistorie und dem Feld "Ergebnis". Eine Absage nach dem
-// Gespräch zählt also weiter als Einladung.
+// Gespräch zählt also weiter als Einladung. Ausnahme "Eingestellt": Das ist
+// ein Endzustand und zählt nur, solange die Bewerbung dort steht. Wer danach
+// auf "Zurückgezogen" oder "Absage erhalten" wechselt, ist nicht (mehr)
+// eingestellt; das erreichte Angebot bleibt aber gezählt.
 //
 // Rein (kein Electron), damit testbar.
 
@@ -32,7 +35,10 @@ const CLOSED_STATUSES = Object.freeze(["hired", "rejected", "withdrawn"]);
 const RESPONSE_STATUSES = Object.freeze(["acknowledged", "interview", "offer", "hired", "rejected"]);
 const INTERVIEW_STATUSES = Object.freeze(["interview", "offer", "hired"]);
 const OFFER_STATUSES = Object.freeze(["offer", "hired"]);
-const HIRED_STATUSES = Object.freeze(["hired"]);
+
+// Status, die einer Zusage im Feld Ergebnis widersprechen. Der Status ist
+// das, was zuletzt geändert wurde, und hat dann Vorrang.
+const NOT_HIRED_STATUSES = Object.freeze(["withdrawn", "rejected", "no_response"]);
 
 // Ergebnis-Werte (Feld result), die eine Reaktion der Firma bedeuten.
 const RESPONSE_RESULTS = Object.freeze(["offer_accepted", "rejected"]);
@@ -90,7 +96,8 @@ function hasOffer(app) {
 }
 
 function isHired(app) {
-  return reachedAny(app, HIRED_STATUSES) || app.result === "offer_accepted";
+  if (app.status === "hired") return true;
+  return app.result === "offer_accepted" && !NOT_HIRED_STATUSES.includes(app.status);
 }
 
 // Ganze Tage vom Bewerbungsdatum bis zur ersten Antwort. Gezählt wird nur ein

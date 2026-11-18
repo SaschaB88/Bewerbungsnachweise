@@ -459,7 +459,7 @@ function ApplicationsPage({ onBack }) {
                       <td>{a.id}</td>
                       <td>{a.company}{a.archived && <> <span className="badge">Archiviert</span></>}</td>
                       <td>{a.role || ''}</td>
-                      <td><StatusQuickSelect app={a} options={statusOptions} onChanged={reloadApps} /></td>
+                      <td><StatusQuickSelect app={a} options={statusOptions} onChanged={reloadApps} disabled={editItem?.id === a.id} /></td>
                       <td>
                         {a.url ? <a className="link" href={a.url} target="_blank" rel="noreferrer">Link</a> : ''}
                       </td>
@@ -1608,12 +1608,21 @@ function useStatusOptions() {
 // Schnelländerung des Status direkt in der Tabelle (Review Punkt 8).
 // Verlässt eine Bewerbung "Geplant" ohne Bewerbungsdatum, wird wie im
 // Formular der heutige Tag eingetragen.
-function StatusQuickSelect({ app, options, onChanged }) {
+// disabled: während die Bewerbung im Formular bearbeitet wird, damit Tabelle
+// und Formular den Status nicht gegeneinander ändern.
+function StatusQuickSelect({ app, options, onChanged, disabled = false }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  // Gewählter Status, bis die Tabelle neu geladen ist. Ohne das springt die
+  // Auswahl während des Speicherns sichtbar auf den alten Wert zurück.
+  const [pending, setPending] = useState(null)
+  const shown = pending || app.status
+
+  useEffect(() => { setPending(null) }, [app.status])
 
   async function change(next) {
-    if (!next || next === app.status) return
+    if (!next || next === shown) return
+    setPending(next)
     setSaving(true)
     setError(null)
     try {
@@ -1623,21 +1632,22 @@ function StatusQuickSelect({ app, options, onChanged }) {
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
       onChanged && (await onChanged())
     } catch (err) {
+      setPending(null)
       setError(err?.message || String(err))
     } finally {
       setSaving(false)
     }
   }
 
-  const label = (options.find(o => o.value === app.status) || {}).label || app.status
+  const label = (options.find(o => o.value === shown) || {}).label || shown
   return (
     <div className="status-cell" onClick={e => e.stopPropagation()}>
       <select
-        className={`badge status-select status-${app.status}`}
+        className={`badge status-select status-${shown}`}
         aria-label={`Status für ${app.company} ändern`}
-        title={`Status: ${label}`}
-        value={app.status}
-        disabled={saving}
+        title={disabled ? 'Status im Formular unten ändern' : `Status: ${label}`}
+        value={shown}
+        disabled={saving || disabled}
         onChange={e => change(e.target.value)}
       >
         {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -1954,7 +1964,10 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
         id: item.id,
         company: form.company,
         role: form.role || undefined,
-        status: form.status,
+        // Status nur senden, wenn er im Formular geändert wurde. Sonst würde
+        // ein zwischendurch in der Tabelle gesetzter Status (Schnellauswahl)
+        // mit dem alten Wert überschrieben.
+        ...(form.status !== item.status ? { status: form.status } : {}),
         // Leere Strings statt undefined, damit geleerte Felder auch gespeichert werden.
         url: form.url,
         notes: form.notes,
