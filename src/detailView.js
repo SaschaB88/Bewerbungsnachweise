@@ -12,6 +12,13 @@
 //   andere an Script ist durch die Content-Security-Policy verboten.
 
 const crypto = require("node:crypto");
+const {
+  CHANNEL_OPTIONS,
+  WORK_MODE_OPTIONS,
+  EMPLOYMENT_TYPE_OPTIONS,
+  RESULT_OPTIONS,
+  optionLabel,
+} = require("./applicationFields");
 
 const HTML_ESCAPES = {
   "&": "&amp;",
@@ -71,6 +78,45 @@ const STYLE = `:root{--bg:#0f1115;--bg2:#131722;--surface:rgba(255,255,255,0.06)
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial,sans-serif;color:var(--text);background:radial-gradient(1200px 800px at 10% -10%, #1a2031 0%, transparent 60%),radial-gradient(1000px 700px at 100% 0%, #1a1f2b 0%, transparent 55%),linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100%)}.container{max-width:900px;margin:0 auto;padding:24px}header{margin-bottom:16px}h1{font-size:24px;margin:0 0 6px}p{color:var(--muted);margin:0}.panel{border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,0.03);box-shadow:0 10px 24px rgba(0,0,0,0.25);padding:16px;margin-top:14px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid .full{grid-column:1 / -1}.label{color:var(--muted);font-size:13px}.value{font-weight:600}.badge{display:inline-block;padding:4px 8px;border-radius:999px;font-size:12px;border:1px solid var(--border);background:var(--surface)}.btn{position:fixed;right:20px;bottom:20px;padding:10px 16px;border-radius:12px;border:1px solid var(--border);background:linear-gradient(135deg, var(--accent), var(--accent-2));color:#0b1020;font-weight:700;cursor:pointer}.link{color:var(--accent)}
 table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid var(--border);padding:8px 10px;text-align:left}th{background:rgba(255,255,255,0.04);color:var(--muted)}.prewrap{white-space:pre-wrap}`;
 
+function formatDay(value) {
+  if (!value) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+  return escapeHtml(m ? `${m[3]}.${m[2]}.${m[1]}` : value);
+}
+
+function field(label, valueHtml, full = false) {
+  return `<div${full ? ' class="full"' : ""}><div class="label">${escapeHtml(label)}</div><div class="value">${valueHtml || "–"}</div></div>`;
+}
+
+// Felder für den Nachweis beim Amt (Review Punkt 5). Werte sind bereits
+// maskiert, bevor sie in field() landen.
+function renderProofFields(a) {
+  const address = [a.employer_street, [a.employer_zip, a.employer_city].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .map(escapeHtml)
+    .join("<br/>");
+  const vv = a.placement_proposal
+    ? ["Ja", a.vv_number ? `Nr. ${escapeHtml(a.vv_number)}` : "", a.vv_response_due ? `Rückmeldung bis ${formatDay(a.vv_response_due)}` : ""]
+      .filter(Boolean)
+      .join(", ")
+    : "Nein";
+  const location = [escapeHtml(a.location), escapeHtml(optionLabel(WORK_MODE_OPTIONS, a.work_mode))].filter(Boolean).join(", ");
+  return [
+    field("Beworben am", formatDay(a.applied_at)),
+    field("Art der Bewerbung", escapeHtml(optionLabel(CHANNEL_OPTIONS, a.channel))),
+    field("Fundstelle", escapeHtml(a.source)),
+    field("Kennziffer", escapeHtml(a.reference_number)),
+    field("Vermittlungsvorschlag", vv),
+    field("Anschrift Arbeitgeber", address),
+    field("Standort", location),
+    field("Anstellungsart", escapeHtml(optionLabel(EMPLOYMENT_TYPE_OPTIONS, a.employment_type))),
+    field("Gehaltsrahmen", escapeHtml(a.salary_range)),
+    field("Ergebnis", escapeHtml(optionLabel(RESULT_OPTIONS, a.result))),
+    field("Abgeschlossen am", formatDay(a.closed_at)),
+    field("Zuletzt geändert", formatDate(a.updated_at)),
+  ].join("");
+}
+
 function renderBody(data) {
   if (!data || !data.application) return "<p>Not found.</p>";
   const a = data.application;
@@ -93,11 +139,12 @@ function renderBody(data) {
   return `<div class="grid">` +
     `<div><div class="label">Company</div><div class="value">${escapeHtml(a.company)}</div></div>` +
     `<div><div class="label">Role</div><div class="value">${escapeHtml(a.role)}</div></div>` +
-    `<div><div class="label">Status</div><div class="value"><span class="badge">${escapeHtml(a.status)}</span></div></div>` +
+    `<div><div class="label">Status</div><div class="value"><span class="badge">${escapeHtml(a.status)}</span>${a.archived ? ' <span class="badge">Archiviert</span>' : ""}</div></div>` +
     `<div><div class="label">URL</div><div class="value">${a.url ? linkOrText(a.url, "link") : ""}</div></div>` +
     `<div class="full"><div class="label">Notes</div><div class="value prewrap">${escapeHtml(a.notes)}</div></div>` +
     `<div class="full"><div class="label">Tags</div><div class="value">${escapeHtml(tags)}</div></div>` +
     `</div>` +
+    `<div class="panel"><div class="label">Nachweis und Details</div><div class="grid" style="margin-top:8px">${renderProofFields(a)}</div></div>` +
     `<div class="panel"><div class="label">Contacts</div>${contactsHtml}</div>` +
     `<div class="panel"><div class="label">Activities</div>${actsHtml}</div>`;
 }

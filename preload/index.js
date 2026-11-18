@@ -18,6 +18,13 @@ contextBridge.exposeInMainWorld("api", {
       return ["Geplant","Beworben","Vorstellungsgespräch","Angebot","Eingestellt","Abgelehnt","Zurückgestellt"];
     }
   },
+  getApplicationFieldOptions: async () => {
+    try {
+      return await ipcRenderer.invoke("get-application-field-options");
+    } catch {
+      return null;
+    }
+  },
   createApplication: async (payload) => {
     return await ipcRenderer.invoke("create-application", payload);
   },

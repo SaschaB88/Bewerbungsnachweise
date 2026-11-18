@@ -88,3 +88,39 @@ test("Detailansicht behandelt fehlende Daten und Fehler", () => {
   assert.ok(renderApplicationDetail(3, null, { error: true }).includes("Error loading."));
   assert.ok(renderApplicationDetail("<x>", null).includes("#&lt;x&gt;"));
 });
+
+test("Detailansicht zeigt die Nachweis-Felder lesbar und maskiert", () => {
+  const html = renderApplicationDetail(7, sample({
+    applied_at: "2026-11-03",
+    channel: "online_portal",
+    source: PAYLOAD,
+    placement_proposal: true,
+    vv_number: "<b>VV-1</b>",
+    vv_response_due: "2026-11-20",
+    employer_street: "Hauptstr. 1",
+    employer_zip: "10115",
+    employer_city: "Berlin",
+    work_mode: "remote",
+    employment_type: "part_time",
+    result: "rejected",
+    closed_at: "2026-11-15",
+    archived: true,
+  }));
+  assert.ok(html.includes("03.11.2026"), "Bewerbungsdatum im deutschen Format");
+  assert.ok(html.includes("Online-Portal"), "Art der Bewerbung als Bezeichnung");
+  assert.ok(html.includes("Teilzeit"));
+  assert.ok(html.includes("Remote"));
+  assert.ok(html.includes("Absage erhalten"));
+  assert.ok(html.includes("Hauptstr. 1<br/>10115 Berlin"));
+  assert.ok(html.includes("Nr. &lt;b&gt;VV-1&lt;/b&gt;, Rückmeldung bis 20.11.2026"));
+  assert.ok(html.includes("Archiviert"));
+  assert.ok(!html.includes("<b>VV-1</b>"));
+  assert.ok(!html.includes(PAYLOAD));
+});
+
+test("Detailansicht ohne Nachweis-Felder zeigt Platzhalter", () => {
+  const html = renderApplicationDetail(7, sample());
+  assert.ok(html.includes("Vermittlungsvorschlag"));
+  assert.ok(html.includes(">Nein<"));
+  assert.ok(!html.includes("Archiviert"));
+});

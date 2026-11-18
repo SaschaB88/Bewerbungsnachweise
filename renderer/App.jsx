@@ -192,6 +192,7 @@ function ApplicationsPage({ onBack }) {
                   <th>Rolle</th>
                   <th>Status</th>
                   <th>URL</th>
+                  <th>Beworben am</th>
                   <th>Erstellt</th>
                   <th>Aktionen</th>
                 </tr>
@@ -211,12 +212,13 @@ function ApplicationsPage({ onBack }) {
                   return (
                     <tr key={a.id} {...rowProps}>
                       <td>{a.id}</td>
-                      <td>{a.company}</td>
+                      <td>{a.company}{a.archived && <> <span className="badge">Archiviert</span></>}</td>
                       <td>{a.role || ''}</td>
                       <td><span className={`badge status-${statusKey}`}>{a.status}</span></td>
                       <td>
                         {a.url ? <a className="link" href={a.url} target="_blank" rel="noreferrer">Link</a> : ''}
                       </td>
+                      <td>{formatDay(a.applied_at)}</td>
                       <td>{new Date(a.created_at).toLocaleString()}</td>
                       <td>
                         <div className="actions">
@@ -1298,6 +1300,141 @@ function EditActivityForm({ applications, item, onCancel, onSaved }) {
 }
 
 
+// --- Zusätzliche Bewerbungsfelder (Nachweis beim Amt) ---------------------
+// Die Auswahllisten kommen aus src/applicationFields.js über IPC, damit
+// Schlüssel und Bezeichnungen nur an einer Stelle gepflegt werden.
+
+const EMPTY_FIELD_OPTIONS = { channels: [], sources: [], workModes: [], employmentTypes: [], results: [] }
+
+function useApplicationFieldOptions() {
+  const [options, setOptions] = useState(EMPTY_FIELD_OPTIONS)
+  useEffect(() => {
+    let alive = true
+    Promise.resolve(window.api?.getApplicationFieldOptions?.())
+      .then(o => { if (alive && o) setOptions({ ...EMPTY_FIELD_OPTIONS, ...o }) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  return options
+}
+
+// "2026-11-03" -> "03.11.2026"
+function formatDay(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '')
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : ''
+}
+
+function todayDayString() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const EXTRA_TEXT_FIELDS = [
+  'applied_at', 'channel', 'source', 'vv_number', 'vv_response_due',
+  'employer_street', 'employer_zip', 'employer_city', 'location', 'work_mode',
+  'employment_type', 'salary_range', 'reference_number', 'result', 'closed_at',
+]
+
+// Formularwerte aus einer gespeicherten Bewerbung (oder leer für eine neue).
+function applicationExtraFormValues(item = {}) {
+  const values = {}
+  for (const name of EXTRA_TEXT_FIELDS) values[name] = item[name] || ''
+  values.placement_proposal = item.placement_proposal === true
+  values.archived = item.archived === true
+  return values
+}
+
+// Nutzlast für create/update. Leere Strings leeren ein Feld im Backend.
+function applicationExtraPayload(form) {
+  const payload = {}
+  for (const name of EXTRA_TEXT_FIELDS) payload[name] = (form[name] || '').trim()
+  payload.placement_proposal = !!form.placement_proposal
+  payload.archived = !!form.archived
+  if (!payload.placement_proposal) {
+    payload.vv_number = ''
+    payload.vv_response_due = ''
+  }
+  return payload
+}
+
+// Gemeinsame Änderungslogik beider Formulare: Checkboxen liefern checked, und
+// beim Wechsel von "Geplant" auf einen anderen Status wird ein leeres
+// Bewerbungsdatum mit heute vorbelegt.
+function applyApplicationFormChange(prev, e) {
+  const { name, type, value, checked } = e.target
+  const next = { ...prev, [name]: type === 'checkbox' ? checked : value }
+  if (name === 'status' && value !== 'Geplant' && !prev.applied_at) {
+    next.applied_at = todayDayString()
+  }
+  return next
+}
+
+function ApplicationExtraFields({ form, onChange, options, idPrefix, showArchived = true }) {
+  const id = (name) => `${idPrefix}-${name}`
+  const select = (name, label, list) => (
+    <div className="form-row">
+      <label htmlFor={id(name)}>{label}:</label>
+      <select id={id(name)} name={name} value={form[name]} onChange={onChange}>
+        <option value="">–</option>
+        {list.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </div>
+  )
+  const text = (name, label, props = {}) => (
+    <div className={`form-row${props.full ? ' full' : ''}`}>
+      <label htmlFor={id(name)}>{label}:</label>
+      <input id={id(name)} name={name} value={form[name]} onChange={onChange} placeholder={props.placeholder} list={props.list} />
+    </div>
+  )
+  const date = (name, label) => (
+    <div className="form-row">
+      <label htmlFor={id(name)}>{label}:</label>
+      <input id={id(name)} type="date" name={name} value={form[name]} onChange={onChange} />
+    </div>
+  )
+  return (
+    <>
+      <h3 className="form-section-title">Nachweis</h3>
+      {date('applied_at', 'Beworben am')}
+      {select('channel', 'Art der Bewerbung', options.channels)}
+      {text('source', 'Fundstelle', { placeholder: 'z. B. Jobbörse der BA', list: id('sources') })}
+      <datalist id={id('sources')}>
+        {options.sources.map(s => <option key={s} value={s} />)}
+      </datalist>
+      {text('reference_number', 'Kennziffer', { placeholder: 'Referenz aus der Anzeige' })}
+      <div className="form-row full checkbox">
+        <label htmlFor={id('placement_proposal')}>
+          <input id={id('placement_proposal')} type="checkbox" name="placement_proposal" checked={form.placement_proposal} onChange={onChange} />
+          Vermittlungsvorschlag der Agentur / des Jobcenters
+        </label>
+      </div>
+      {form.placement_proposal && text('vv_number', 'VV-Nummer')}
+      {form.placement_proposal && date('vv_response_due', 'Rückmeldung bis')}
+
+      <h3 className="form-section-title">Arbeitgeber und Stelle</h3>
+      {text('employer_street', 'Straße und Hausnummer', { full: true })}
+      {text('employer_zip', 'PLZ')}
+      {text('employer_city', 'Ort')}
+      {text('location', 'Arbeitsort')}
+      {select('work_mode', 'Vor Ort / Remote', options.workModes)}
+      {select('employment_type', 'Anstellungsart', options.employmentTypes)}
+      {text('salary_range', 'Gehaltsrahmen', { placeholder: 'z. B. 50.000–60.000 € p. a.' })}
+
+      <h3 className="form-section-title">Ergebnis</h3>
+      {select('result', 'Ergebnis', options.results)}
+      {date('closed_at', 'Abgeschlossen am')}
+      {showArchived && (
+        <div className="form-row full checkbox">
+          <label htmlFor={id('archived')}>
+            <input id={id('archived')} type="checkbox" name="archived" checked={form.archived} onChange={onChange} />
+            Archiviert
+          </label>
+        </div>
+      )}
+    </>
+  )
+}
+
 function AddApplicationForm({ onCreated }) {
   const [allowed, setAllowed] = useState([
     'Geplant','Beworben','Vorstellungsgespräch','Angebot','Eingestellt','Abgelehnt','Zurückgestellt'
@@ -1307,8 +1444,10 @@ function AddApplicationForm({ onCreated }) {
     role: '',
     status: 'Geplant',
     url: '',
-    notes: ''
+    notes: '',
+    ...applicationExtraFormValues(),
   })
+  const fieldOptions = useApplicationFieldOptions()
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const companyRef = React.useRef(null)
@@ -1334,8 +1473,7 @@ function AddApplicationForm({ onCreated }) {
   }, [])
 
   function onChange(e) {
-    const { name, value } = e.target
-    setForm(prev => ({ ...prev, [name]: value }))
+    setForm(prev => applyApplicationFormChange(prev, e))
   }
 
   async function onSubmit(e) {
@@ -1361,9 +1499,10 @@ function AddApplicationForm({ onCreated }) {
         status: form.status,
         url: form.url || undefined,
         notes: form.notes || undefined,
+        ...applicationExtraPayload(form),
       })
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
-      setForm({ company: '', role: '', status: 'Geplant', url: '', notes: '' })
+      setForm({ company: '', role: '', status: 'Geplant', url: '', notes: '', ...applicationExtraFormValues() })
       onCreated && onCreated()
     } catch (err) {
       setError(err?.message || String(err))
@@ -1401,6 +1540,7 @@ function AddApplicationForm({ onCreated }) {
           <label>Notizen:</label>
           <textarea placeholder="Optionale Notizen" name="notes" value={form.notes} onChange={onChange} rows={4} />
         </div>
+        <ApplicationExtraFields form={form} onChange={onChange} options={fieldOptions} idPrefix="new-app" showArchived={false} />
       </div>
       <div className="form-actions">
         {error && <div className="form-error">{error}</div>}
@@ -1419,8 +1559,10 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
     role: item.role || '',
     status: item.status || 'Geplant',
     url: item.url || '',
-    notes: item.notes || ''
+    notes: item.notes || '',
+    ...applicationExtraFormValues(item),
   })
+  const fieldOptions = useApplicationFieldOptions()
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const companyRef = React.useRef(null)
@@ -1445,8 +1587,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
   }, [])
 
   function onChange(e) {
-    const { name, value } = e.target
-    setForm(prev => ({ ...prev, [name]: value }))
+    setForm(prev => applyApplicationFormChange(prev, e))
   }
 
   async function onSubmit(e) {
@@ -1471,8 +1612,10 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
         company: form.company,
         role: form.role || undefined,
         status: form.status,
-        url: form.url || undefined,
-        notes: form.notes || undefined,
+        // Leere Strings statt undefined, damit geleerte Felder auch gespeichert werden.
+        url: form.url,
+        notes: form.notes,
+        ...applicationExtraPayload(form),
       })
       try { window.dispatchEvent(new Event('statsChanged')) } catch {}
       onSaved && onSaved()
@@ -1512,6 +1655,7 @@ function EditApplicationForm({ item, onCancel, onSaved }) {
           <label>Notizen:</label>
           <textarea name="notes" value={form.notes} onChange={onChange} rows={4} />
         </div>
+        <ApplicationExtraFields form={form} onChange={onChange} options={fieldOptions} idPrefix={`edit-app-${item.id}`} />
       </div>
       <div className="form-actions">
         {error && <div className="form-error">{error}</div>}

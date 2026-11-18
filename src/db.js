@@ -2,6 +2,20 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const {
+  APPLICATION_FIELDS,
+  APPLICATION_FIELD_NAMES,
+  normalizeApplicationFields,
+  getApplicationFieldOptions,
+  localDayString,
+} = require("./applicationFields");
+
+// Version des Dateiformats. Jede Änderung an der Struktur erhöht sie und bekommt
+// einen Migrationsschritt in migrateState().
+//   1: Ursprungsformat (ohne meta.schemaVersion)
+//   2: Bewerbung mit Nachweis-Feldern (applied_at, channel, source, ...),
+//      updated_at und archived
+const SCHEMA_VERSION = 2;
 
 const allowedStatuses = [
   "Geplant",
@@ -15,6 +29,7 @@ const allowedStatuses = [
 
 const DEFAULT_STATE = Object.freeze({
   meta: {
+    schemaVersion: SCHEMA_VERSION,
     nextApplicationId: 1,
     nextContactId: 1,
     nextActivityId: 1,
@@ -66,8 +81,10 @@ function parseStateFile(filePath) {
 
 function buildState(parsed) {
   const state = deepCloneState();
+  const fileVersion = readSchemaVersion(parsed);
   if (parsed.meta && typeof parsed.meta === "object") {
     state.meta = {
+      schemaVersion: SCHEMA_VERSION,
       nextApplicationId: Number(parsed.meta.nextApplicationId) > 0 ? Number(parsed.meta.nextApplicationId) : 1,
       nextContactId: Number(parsed.meta.nextContactId) > 0 ? Number(parsed.meta.nextContactId) : 1,
       nextActivityId: Number(parsed.meta.nextActivityId) > 0 ? Number(parsed.meta.nextActivityId) : 1,
@@ -80,7 +97,31 @@ function buildState(parsed) {
   if (Array.isArray(parsed.tags)) state.tags = parsed.tags.map(normalizeTagRow).filter(Boolean);
   if (Array.isArray(parsed.applicationTags)) state.applicationTags = parsed.applicationTags.map(normalizeApplicationTagRow).filter(Boolean);
   ensureSequencesCoverExistingRows(state);
+  migrateState(state, fileVersion);
+  // Eine Datei aus einer neueren App-Version behält ihre Versionsnummer, damit
+  // loadState sie erkennt und nur lesend öffnet (unbekannte Felder würden beim
+  // Speichern sonst verloren gehen).
+  state.meta.schemaVersion = Math.max(fileVersion, SCHEMA_VERSION);
   return state;
+}
+
+function readSchemaVersion(parsed) {
+  const raw = parsed && parsed.meta ? Number(parsed.meta.schemaVersion) : NaN;
+  return Number.isInteger(raw) && raw > 0 ? raw : 1;
+}
+
+// Hebt einen geladenen Zustand Schritt für Schritt auf SCHEMA_VERSION.
+function migrateState(state, fromVersion) {
+  if (fromVersion < 2) {
+    // Bisher war created_at das einzige Datum. Für bereits abgeschickte
+    // Bewerbungen ist es die beste Schätzung des Bewerbungsdatums; geplante
+    // Bewerbungen bleiben ohne Datum.
+    for (const app of state.applications) {
+      if (!app.applied_at && app.status !== "Geplant" && app.created_at) {
+        app.applied_at = localDayString(new Date(app.created_at));
+      }
+    }
+  }
 }
 
 function backupPath(filePath, index) {
@@ -108,7 +149,20 @@ function loadState(filePath) {
     return { state: deepCloneState(), recovery: null };
   }
   try {
-    return { state: parseStateFile(filePath), recovery: null };
+    const state = parseStateFile(filePath);
+    if (state.meta.schemaVersion > SCHEMA_VERSION) {
+      return {
+        state,
+        recovery: {
+          error: `Die Datei stammt aus einer neueren Version der App (Format ${state.meta.schemaVersion}, unterstützt: ${SCHEMA_VERSION})`,
+          corruptCopyPath: null,
+          restoredFrom: null,
+          readOnly: true,
+          newerSchema: true,
+        },
+      };
+    }
+    return { state, recovery: null };
   } catch (err) {
     const recovery = {
       error: err && err.message ? err.message : String(err),
@@ -139,6 +193,7 @@ function loadState(filePath) {
 
 function normalizeApplicationRow(row) {
   if (!row || typeof row !== "object") return null;
+  const createdAt = normalizeDate(row.created_at);
   return {
     id: Number(row.id) > 0 ? Number(row.id) : 0,
     company: typeof row.company === "string" ? row.company : "",
@@ -146,7 +201,9 @@ function normalizeApplicationRow(row) {
     status: allowedStatuses.includes(row.status) ? row.status : "Geplant",
     url: typeof row.url === "string" && row.url ? row.url : null,
     notes: typeof row.notes === "string" && row.notes ? row.notes : null,
-    created_at: normalizeDate(row.created_at),
+    ...normalizeApplicationFields(row),
+    created_at: createdAt,
+    updated_at: normalizeDate(row.updated_at || createdAt),
   };
 }
 
@@ -283,6 +340,12 @@ function writeFileAtomic(filePath, payload) {
 function persist(db) {
   if (!db || db.memory) return;
   if (db.readOnly) {
+    if (db.recovery && db.recovery.newerSchema) {
+      throw new Error(
+        "Die Datenbankdatei stammt aus einer neueren Version der App. " +
+        "Speichern ist deaktiviert, damit keine Daten verloren gehen. Bitte die App aktualisieren."
+      );
+    }
     throw new Error(
       "Die Datenbankdatei ist beschädigt und konnte nicht gesichert werden. " +
       "Speichern ist deaktiviert, damit keine Daten verloren gehen."
@@ -330,6 +393,9 @@ function seedSampleData(db) {
     status: "Beworben",
     url: "https://openai.com/careers",
     notes: "Exciting opportunity",
+    applied_at: localDayString(),
+    channel: "online_portal",
+    source: "LinkedIn",
   });
   createContact(db, {
     applicationId: app.id,
@@ -368,7 +434,10 @@ function createApplication(db, input = {}) {
     throw new Error("Invalid URL: must start with http(s) and be absolute");
   }
   const notes = typeof input.notes === "string" ? input.notes.trim() : "";
+  const extra = parseApplicationFields(input, true);
+  applyClosedAtDefault(extra, null, input);
   const id = nextId(db.state, "Application");
+  const now = new Date().toISOString();
   const row = {
     id,
     company,
@@ -376,7 +445,9 @@ function createApplication(db, input = {}) {
     status,
     url: url || null,
     notes: notes || null,
-    created_at: new Date().toISOString(),
+    ...extra,
+    created_at: now,
+    updated_at: now,
   };
   db.state.applications.push(row);
   persist(db);
@@ -474,9 +545,43 @@ function updateApplication(db, id, patch = {}) {
       changed = true;
     }
   }
+  const extra = parseApplicationFields(patch, false);
+  applyClosedAtDefault(extra, app, patch);
+  for (const [name, value] of Object.entries(extra)) {
+    if (value !== app[name]) {
+      app[name] = value;
+      changed = true;
+    }
+  }
   if (!changed) return { changes: 0 };
+  app.updated_at = new Date().toISOString();
   persist(db);
   return { changes: 1 };
+}
+
+// Prüft die zusätzlichen Bewerbungsfelder einer Eingabe. Bei withDefaults
+// (Neuanlage) bekommen fehlende Felder ihren Leerwert, sonst kommen nur die
+// übergebenen Felder zurück.
+function parseApplicationFields(input, withDefaults) {
+  const out = {};
+  for (const name of APPLICATION_FIELD_NAMES) {
+    const spec = APPLICATION_FIELDS[name];
+    if (Object.prototype.hasOwnProperty.call(input, name)) {
+      out[name] = spec.parse(input[name], name);
+    } else if (withDefaults) {
+      out[name] = spec.parse(undefined, name);
+    }
+  }
+  return out;
+}
+
+// Wird ein Ergebnis eingetragen und kein Abschlussdatum angegeben, gilt der
+// heutige Tag als Abschlussdatum.
+function applyClosedAtDefault(extra, current, input) {
+  if (!extra.result) return;
+  if (Object.prototype.hasOwnProperty.call(input, "closed_at")) return;
+  if (current && current.closed_at) return;
+  extra.closed_at = localDayString();
 }
 
 function listContacts(db) {
@@ -778,6 +883,8 @@ function ensureJsonDb(db) {
 
 module.exports = {
   allowedStatuses,
+  SCHEMA_VERSION,
+  getApplicationFieldOptions,
   BACKUP_COUNT,
   resolveDbPath,
   openDatabase,

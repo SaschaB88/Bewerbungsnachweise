@@ -8,7 +8,7 @@ const path = require("node:path");
 const { dashboardData, renderDashboard } = require("../src/dashboard");
 const { renderApplicationDetail, safeExternalUrl } = require("../src/detailView");
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses } = require("../src/db");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, deleteApplication, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, allowedStatuses, getApplicationFieldOptions } = require("../src/db");
 
 let dbHandle = null;
 
@@ -54,11 +54,19 @@ function createWindow() {
 function notifyDatabaseRecovery(win) {
   const recovery = dbHandle && dbHandle.recovery;
   if (!recovery) return;
-  const lines = [`Die Datei apptracker.json konnte nicht gelesen werden (${recovery.error}).`];
+  const lines = recovery.newerSchema
+    ? [
+        `${recovery.error}.`,
+        "",
+        "Die Daten werden angezeigt, Änderungen können aber nicht gespeichert werden, damit nichts verloren geht. Bitte die App aktualisieren.",
+      ]
+    : [`Die Datei apptracker.json konnte nicht gelesen werden (${recovery.error}).`];
   if (recovery.corruptCopyPath) {
     lines.push("", "Die beschädigte Datei wurde gesichert unter:", recovery.corruptCopyPath);
   }
-  if (recovery.restoredFrom) {
+  if (recovery.newerSchema) {
+    // Hinweis steht bereits oben.
+  } else if (recovery.restoredFrom) {
     lines.push("", "Die Daten wurden aus dem letzten gültigen Backup wiederhergestellt:", recovery.restoredFrom);
   } else if (recovery.readOnly) {
     lines.push("", "Die Datei konnte nicht gesichert werden. Speichern ist deaktiviert, damit nichts überschrieben wird.");
@@ -118,6 +126,8 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("get-allowed-statuses", async () => allowedStatuses);
+
+  ipcMain.handle("get-application-field-options", async () => getApplicationFieldOptions());
 
   ipcMain.handle("list-applications", async () => {
     if (!dbHandle) return [];
