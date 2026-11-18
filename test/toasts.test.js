@@ -56,7 +56,6 @@ test("Renderer: leere Listen bieten eine Aktion an", () => {
     "Ersten Kontakt hinzufügen",
     "Firma hinzufügen",
     "Erste Aktivität erfassen",
-    "Zu den Bewerbungen",
     "Filter zurücksetzen",
   ]) {
     assert.ok(src.includes(`>${cta}</button>`), `Button "${cta}" fehlt`);

@@ -9,17 +9,13 @@ import { validateApplicationForm } from '../src/applicationForm.mjs'
 import { userMessage } from '../src/userMessage.mjs'
 import { formatDay, formatDateTime, formatRelative, machineDate } from '../src/dateFormat.mjs'
 import { createToast, toastReducer } from '../src/toasts.mjs'
+import { focusFirst, trapTabKey } from '../src/focusTrap.mjs'
+import { shortcutFor } from '../src/shortcuts.mjs'
 
 // Rückmeldungen als Toasts (Review P4): showToast(text, 'success' | 'info' | 'error')
 const ToastContext = React.createContext(() => {})
 function useToast() {
   return React.useContext(ToastContext)
-}
-
-// Seitenwechsel aus Unterseiten heraus, z. B. aus einem leeren Zustand.
-const NavigationContext = React.createContext(() => {})
-function useNavigate() {
-  return React.useContext(NavigationContext)
 }
 
 function ToastRegion({ toasts, onDismiss }) {
@@ -46,8 +42,75 @@ function EmptyState({ title, text, children }) {
   )
 }
 
+// Dialog mit Fokusfalle (Review P4): Esc oder Klick neben den Dialog
+// schließt ihn, der Fokus kehrt danach zum auslösenden Element zurück.
+function Modal({ label, onClose, children, wide = false, role = 'dialog' }) {
+  const ref = React.useRef(null)
+  const onCloseRef = React.useRef(onClose)
+  onCloseRef.current = onClose
+  useEffect(() => {
+    const prev = document.activeElement
+    // Formulare setzen ihren Fokus selbst; sonst das erste Bedienelement.
+    const t = setTimeout(() => {
+      if (ref.current && !ref.current.contains(document.activeElement)) focusFirst(ref.current)
+    }, 0)
+    return () => {
+      clearTimeout(t)
+      try { if (prev && document.contains(prev)) prev.focus() } catch {}
+    }
+  }, [])
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      onCloseRef.current()
+      return
+    }
+    trapTabKey(e, ref.current)
+  }
+  return (
+    <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div
+        ref={ref}
+        className={`modal${wide ? ' modal-wide' : ''}`}
+        role={role}
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// Neue Bewerbung von überall: Buttons und Strg+N (Review P4).
+const NewApplicationContext = React.createContext(() => {})
+function useNewApplication() {
+  return React.useContext(NewApplicationContext)
+}
+
+function NewApplicationModal({ onClose, onCreated }) {
+  const [tags, setTags] = useState([])
+  useEffect(() => {
+    let alive = true
+    Promise.resolve(window.api?.listTags?.())
+      .then(rows => { if (alive && Array.isArray(rows)) setTags(rows) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  return (
+    <Modal label="Neue Bewerbung" onClose={onClose} wide>
+      <AddApplicationForm tagOptions={tags} onCreated={onCreated} onCancel={onClose} />
+    </Modal>
+  )
+}
+
 export default function App() {
-  const [showForm, setShowForm] = useState(false)
+  const [newAppOpen, setNewAppOpen] = useState(false)
+  // Zähler: jede Erhöhung setzt den Fokus in die Suche der Bewerbungsliste.
+  const [searchRequest, setSearchRequest] = useState(0)
   const [toasts, dispatchToast] = React.useReducer(toastReducer, [])
   const showToast = React.useCallback((message, kind = 'success') => {
     const toast = createToast(message, kind)
@@ -65,10 +128,30 @@ export default function App() {
       if (Number.isInteger(n) && n > 0) setDetailId(n)
     },
   }), [])
+  const openNewApplication = React.useCallback(() => setNewAppOpen(true), [])
+
+  // Strg+N und Strg+F gelten überall, solange kein Dialog offen ist.
+  useEffect(() => {
+    const onKey = (e) => {
+      const action = shortcutFor(e)
+      if (!action) return
+      if (document.querySelector('.modal-backdrop')) return
+      e.preventDefault()
+      if (action === 'new-application') {
+        setNewAppOpen(true)
+      } else if (action === 'search') {
+        setDetailId(null)
+        setPage('applications')
+        setSearchRequest(n => n + 1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <ToastContext.Provider value={showToast}>
-    <NavigationContext.Provider value={setPage}>
+    <NewApplicationContext.Provider value={openNewApplication}>
     <DetailContext.Provider value={detailContext}>
     <div className="container">
       <div className="layout">
@@ -85,19 +168,10 @@ export default function App() {
         </aside>
         <main className="content">
           {page === 'dashboard' && (
-            <DashboardView
-              showForm={showForm}
-              setShowForm={setShowForm}
-              onCreated={async () => {
-                setShowForm(false)
-                showToast('Bewerbung erstellt')
-                // Dashboard-Kennzahlen und andere Ansichten neu laden
-                window.dispatchEvent(new Event('statsChanged'))
-              }}
-            />
+            <DashboardView />
           )}
           {page === 'applications' && (
-            <ApplicationsPage onBack={() => setPage('dashboard')} />
+            <ApplicationsPage onBack={() => setPage('dashboard')} searchRequest={searchRequest} />
           )}
           {page === 'companies' && (
             <CompaniesPage />
@@ -116,10 +190,21 @@ export default function App() {
       {detailId !== null && (
         <ApplicationDetailPanel key={detailId} applicationId={detailId} onClose={closeDetail} />
       )}
+      {newAppOpen && (
+        <NewApplicationModal
+          onClose={() => setNewAppOpen(false)}
+          onCreated={() => {
+            setNewAppOpen(false)
+            showToast('Bewerbung erstellt')
+            // Dashboard-Kennzahlen und Listen neu laden
+            window.dispatchEvent(new Event('statsChanged'))
+          }}
+        />
+      )}
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
     </div>
     </DetailContext.Provider>
-    </NavigationContext.Provider>
+    </NewApplicationContext.Provider>
     </ToastContext.Provider>
   )
 }
@@ -385,35 +470,30 @@ function NextUpPanel() {
   )
 }
 
-function DashboardView({ showForm, setShowForm, onCreated }) {
+function DashboardView() {
   const stats = useDashboardStats()
+  const openNewApplication = useNewApplication()
   return (
     <>
       <header>
         <h1>Dein Dashboard</h1>
         <p>Deine Leistungskennzahlen:</p>
         <div className="actions">
-          <button className="btn btn-primary" onClick={() => setShowForm(v => !v)}>{showForm ? 'Schließen' : 'Bewerbung eintragen'}</button>
+          <button className="btn btn-primary" onClick={openNewApplication} title="Strg+N">Bewerbung eintragen</button>
         </div>
       </header>
       <KpiCards stats={stats} />
       <MonthlyGoalPanel />
       <NextUpPanel />
-      <OverviewPanel stats={stats} onNew={() => setShowForm(true)} />
-      {showForm && (
-        <section style={{ marginTop: 20 }}>
-          <div className="panel">
-            <AddApplicationForm onCreated={onCreated} />
-          </div>
-        </section>
-      )}
+      <OverviewPanel stats={stats} onNew={openNewApplication} />
     </>
   )
 }
 
-function ApplicationsPage({ onBack }) {
+function ApplicationsPage({ onBack, searchRequest = 0 }) {
   const openDetail = useOpenDetail()
   const showToast = useToast()
+  const openNewApplication = useNewApplication()
   const [apps, setApps] = useState([])
   const statusOptions = useStatusOptions()
   const [tags, setTags] = useState([])
@@ -442,20 +522,8 @@ function ApplicationsPage({ onBack }) {
   const filtersActive = hasActiveFilters(filters)
   const setFilter = (name, value) => setFilters(prev => ({ ...prev, [name]: value }))
 
-  // Strg+F springt in die Suche.
-  useEffect(() => {
-    const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault()
-        try { searchRef.current?.focus(); searchRef.current?.select() } catch {}
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [showForm, setShowForm] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [confirmItem, setConfirmItem] = useState(null)
   // { id, loading, message } – what else gets deleted together with confirmItem
@@ -503,6 +571,13 @@ function ApplicationsPage({ onBack }) {
     }
   }, [])
 
+  // Strg+F (in App ausgewertet) springt in die Suche, auch direkt nach dem
+  // Seitenwechsel, sobald die Liste geladen ist.
+  useEffect(() => {
+    if (!searchRequest || loading) return
+    try { searchRef.current?.focus(); searchRef.current?.select() } catch {}
+  }, [searchRequest, loading])
+
   const sortHeader = (key, label) => {
     const active = sort.key === key
     const arrow = active ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''
@@ -521,29 +596,16 @@ function ApplicationsPage({ onBack }) {
         <h1>Deine Bewerbungen</h1>
         <p>Alle Bewerbungen in deiner Datenbank.</p>
         <div className="actions">
-          <button className="btn btn-primary" onClick={async () => {
-            try { await window.api.focusWindow?.() } catch {}
-            setShowForm(v => !v)
-            setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
-          }}>{showForm ? 'Schließen' : 'Bewerbung eintragen'}</button>
+          <button className="btn btn-primary" onClick={openNewApplication} title="Strg+N">Bewerbung eintragen</button>
           <button className="btn btn-ghost" onClick={onBack}>Zurück zum Dashboard</button>
         </div>
       </header>
-      {showForm && (
-        <div className="panel" style={{ marginBottom: 16 }}>
-          <AddApplicationForm tagOptions={tags} onCreated={async () => {
-            setShowForm(false)
-            showToast('Bewerbung erstellt')
-            await reloadApps()
-          }} />
-        </div>
-      )}
-  {loading && <p>Lädt…</p>}
+      {loading && <p>Lädt…</p>}
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         apps.length === 0 ? (
           <EmptyState title="Noch keine Bewerbungen" text="Hier erscheinen alle Bewerbungen mit Status, Fristen und Nachweis-Angaben.">
-            {!showForm && <button type="button" className="btn btn-primary" onClick={() => setShowForm(true)}>Erste Bewerbung eintragen</button>}
+            <button type="button" className="btn btn-primary" onClick={openNewApplication}>Erste Bewerbung eintragen</button>
           </EmptyState>
         ) : (
           <div className="panel">
@@ -627,15 +689,14 @@ function ApplicationsPage({ onBack }) {
               </thead>
               <tbody>
                 {visibleApps.map(a => {
-                  const clickable = !showForm && !editItem
-                  const rowProps = clickable ? {
+                  const rowProps = {
                     className: 'row-clickable',
                     onClick: (e) => {
                       const tag = e.target.tagName.toLowerCase()
                       if (tag === 'button' || tag === 'a' || tag === 'select' || tag === 'option' || e.target.closest('button') || e.target.closest('a') || e.target.closest('select')) return
                       openDetail(a.id)
                     }
-                  } : {}
+                  }
                   return (
                     <tr key={a.id} {...rowProps}>
                       <td>
@@ -683,7 +744,7 @@ function ApplicationsPage({ onBack }) {
         )
       )}
       {editItem && (
-        <div className="panel" style={{ marginTop: 16 }}>
+        <Modal label="Bewerbung bearbeiten" onClose={() => setEditItem(null)} wide>
           <EditApplicationForm
             item={editItem}
             tagOptions={tags}
@@ -694,7 +755,7 @@ function ApplicationsPage({ onBack }) {
               await reloadApps()
             }}
           />
-        </div>
+        </Modal>
       )}
 
       {confirmItem && (
@@ -828,17 +889,12 @@ function ContactsPage() {
         <div className="actions">
           <button
             className="btn btn-primary"
-            onClick={async () => {
-              try { await window.api.focusWindow?.() } catch {}
-              setEditItem(null)
-              setShowForm(v => !v)
-              setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
-            }}
-          >{showForm ? 'Schließen' : 'Kontakt hinzufügen'}</button>
+            onClick={() => { setEditItem(null); setShowForm(true) }}
+          >Kontakt hinzufügen</button>
         </div>
       </header>
       {showForm && (
-        <div className="panel" style={{ marginBottom: 16 }}>
+        <Modal label="Neuer Kontakt" onClose={() => setShowForm(false)}>
           <ContactForm
             applications={applications}
             onCancel={() => setShowForm(false)}
@@ -848,14 +904,14 @@ function ContactsPage() {
               try { window.dispatchEvent(new Event('statsChanged')) } catch {}
             }}
           />
-        </div>
+        </Modal>
       )}
       {loading && <p>Lädt…</p>}
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         contacts.length === 0 ? (
           <EmptyState title="Noch keine Kontakte" text="Speichere Ansprechpersonen wie Recruiter oder Teamleitungen und verknüpfe sie mit deinen Bewerbungen.">
-            {!showForm && <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true) }}>Ersten Kontakt hinzufügen</button>}
+            <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true) }}>Ersten Kontakt hinzufügen</button>
           </EmptyState>
         ) : (
           <div className="panel">
@@ -896,11 +952,7 @@ function ContactsPage() {
                       <div className="actions">
                         <button
                           className="btn"
-                          onClick={() => {
-                            setShowForm(false)
-                            setEditItem(c)
-                            setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')) }, 10)
-                          }}
+                          onClick={() => { setShowForm(false); setEditItem(c) }}
                         >Bearbeiten</button>
                         <button className="btn btn-danger" onClick={() => setConfirmItem(c)}>Löschen</button>
                       </div>
@@ -913,7 +965,7 @@ function ContactsPage() {
         )
       )}
       {editItem && (
-        <div className="panel" style={{ marginTop: 16 }}>
+        <Modal label="Kontakt bearbeiten" onClose={() => setEditItem(null)}>
           <ContactForm
             applications={applications}
             item={editItem}
@@ -924,7 +976,7 @@ function ContactsPage() {
               try { window.dispatchEvent(new Event('statsChanged')) } catch {}
             }}
           />
-        </div>
+        </Modal>
       )}
       {confirmItem && (
         <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
@@ -1163,24 +1215,24 @@ function CompaniesPage() {
         <div className="actions">
           <button
             className="btn btn-primary"
-            onClick={() => { setEditItem(null); setShowForm(v => !v) }}
-          >{showForm ? 'Schließen' : 'Firma hinzufügen'}</button>
+            onClick={() => { setEditItem(null); setShowForm(true) }}
+          >Firma hinzufügen</button>
         </div>
       </header>
       {showForm && (
-        <div className="panel" style={{ marginBottom: 16 }}>
+        <Modal label="Neue Firma" onClose={() => setShowForm(false)}>
           <CompanyForm
             onCancel={() => setShowForm(false)}
             onSaved={() => { setShowForm(false); changed('Firma gespeichert') }}
           />
-        </div>
+        </Modal>
       )}
       {loading && <p>Lädt…</p>}
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
       {!loading && !error && (
         companies.length === 0 ? (
           <EmptyState title="Noch keine Firmen" text="Firmen entstehen automatisch, wenn du eine Bewerbung einträgst. Du kannst sie auch direkt anlegen, z. B. mit Anschrift für den Nachweis.">
-            {!showForm && <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true) }}>Firma hinzufügen</button>}
+            <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true) }}>Firma hinzufügen</button>
           </EmptyState>
         ) : (
           <div className="panel">
@@ -1228,13 +1280,13 @@ function CompaniesPage() {
         )
       )}
       {editItem && (
-        <div className="panel" style={{ marginTop: 16 }}>
+        <Modal label="Firma bearbeiten" onClose={() => setEditItem(null)}>
           <CompanyForm
             item={editItem}
             onCancel={() => setEditItem(null)}
             onSaved={() => { setEditItem(null); changed('Firma aktualisiert') }}
           />
-        </div>
+        </Modal>
       )}
       {confirmItem && (
         <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
@@ -1471,7 +1523,7 @@ function ActionsPage() {
   const [error, setError] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const showToast = useToast();
-  const navigate = useNavigate();
+  const openNewApplication = useNewApplication();
   const [editItem, setEditItem] = useState(null);
   const [confirmItem, setConfirmItem] = useState(null);
   const [typeFilter, setTypeFilter] = useState('');
@@ -1508,7 +1560,6 @@ function ActionsPage() {
   }, [load]);
 
   const hasApplications = applications.length > 0;
-  const rowClickable = !showForm && !editItem;
   // Auswertung nach Art (Review Punkt 15): Anzahl je Typ und Filter.
   const typeCounts = activities.reduce((acc, act) => {
     acc[act.type] = (acc[act.type] || 0) + 1;
@@ -1524,21 +1575,16 @@ function ActionsPage() {
         <div className="actions">
           <button
             className="btn btn-primary"
-            disabled={!hasApplications && !showForm}
-            onClick={async () => {
-              if (!hasApplications && !showForm) return;
-              try { await window.api.focusWindow?.(); } catch {}
-              setEditItem(null);
-              setShowForm(v => !v);
-              setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')); }, 10);
-            }}
-          >{showForm ? 'Schließen' : 'Aktivität erfassen'}</button>
+            disabled={!hasApplications}
+            onClick={() => { setEditItem(null); setShowForm(true); }}
+          >Aktivität erfassen</button>
         </div>
       </header>
       {showForm && (
-        <div className="panel" style={{ marginBottom: 16 }}>
+        <Modal label="Neue Aktivität" onClose={() => setShowForm(false)}>
           <ActivityForm
             applications={applications}
+            onCancel={() => setShowForm(false)}
             onSaved={async () => {
               setShowForm(false);
               showToast('Aktivität gespeichert');
@@ -1546,7 +1592,7 @@ function ActionsPage() {
               try { window.dispatchEvent(new Event('statsChanged')); } catch {}
             }}
           />
-        </div>
+        </Modal>
       )}
       {loading && <p>Lädt…</p>}
       {error && <p style={{ color: 'crimson' }}>{error}</p>}
@@ -1554,11 +1600,11 @@ function ActionsPage() {
         activities.length === 0 ? (
           hasApplications ? (
             <EmptyState title="Noch keine Aktivitäten" text="Halte Telefonate, Vorstellungsgespräche und Nachfassen fest. Termine in der Zukunft erscheinen auf dem Dashboard unter „Als Nächstes“.">
-              {!showForm && <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true); }}>Erste Aktivität erfassen</button>}
+              <button type="button" className="btn btn-primary" onClick={() => { setEditItem(null); setShowForm(true); }}>Erste Aktivität erfassen</button>
             </EmptyState>
           ) : (
             <EmptyState title="Noch keine Bewerbungen" text="Aktivitäten gehören immer zu einer Bewerbung. Lege zuerst eine Bewerbung an.">
-              <button type="button" className="btn btn-primary" onClick={() => navigate('applications')}>Zu den Bewerbungen</button>
+              <button type="button" className="btn btn-primary" onClick={openNewApplication}>Erste Bewerbung eintragen</button>
             </EmptyState>
           )
         ) : (
@@ -1593,14 +1639,14 @@ function ActionsPage() {
                   const companyLabel = act.application_company
                     ? (act.application_role ? `${act.application_company} (${act.application_role})` : act.application_company)
                     : '-';
-                  const rowProps = rowClickable ? {
+                  const rowProps = {
                     className: 'row-clickable',
                     onClick: (event) => {
                       const tag = event.target.tagName.toLowerCase();
                       if (tag === 'button' || event.target.closest('button') || event.target.closest('a')) return;
                       openDetail(act.application_id);
                     },
-                  } : {};
+                  };
                   return (
                     <tr key={act.id} {...rowProps}>
                       <td>{activityLabel(act, typeOptions)}</td>
@@ -1612,11 +1658,7 @@ function ActionsPage() {
                         <div className="actions">
                           <button
                             className="btn"
-                            onClick={() => {
-                              setShowForm(false);
-                              setEditItem(act);
-                              setTimeout(() => { window.dispatchEvent(new Event('hardFocusReset')); }, 10);
-                            }}
+                            onClick={() => { setShowForm(false); setEditItem(act); }}
                           >Bearbeiten</button>
                           {isUpcoming(act.date) && (
                             <button
@@ -1647,7 +1689,7 @@ function ActionsPage() {
         )
       )}
       {editItem && (
-        <div className="panel" style={{ marginTop: 16 }}>
+        <Modal label="Aktivität bearbeiten" onClose={() => setEditItem(null)}>
           <ActivityForm
             applications={applications}
             item={editItem}
@@ -1659,7 +1701,7 @@ function ActionsPage() {
               try { window.dispatchEvent(new Event('statsChanged')); } catch {}
             }}
           />
-        </div>
+        </Modal>
       )}
       {confirmItem && (
         <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
@@ -2227,7 +2269,7 @@ function ApplicationExtraFields({ form, onChange, options, idPrefix, showArchive
   )
 }
 
-function AddApplicationForm({ onCreated, tagOptions = [] }) {
+function AddApplicationForm({ onCreated, onCancel, tagOptions = [] }) {
   const statusOptions = useStatusOptions()
   const [form, setForm] = useState({
     company: '',
@@ -2319,6 +2361,7 @@ function AddApplicationForm({ onCreated, tagOptions = [] }) {
       </div>
       <div className="form-actions">
         {error && <div className="form-error">{error}</div>}
+        {onCancel && <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={submitting}>Abbrechen</button>}
         <button className="btn btn-primary" type="submit" disabled={submitting}>{submitting ? 'Speichert…' : 'Bewerbung speichern'}</button>
       </div>
     </form>

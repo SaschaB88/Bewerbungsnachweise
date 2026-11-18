@@ -332,3 +332,8 @@ time { white-space: nowrap; }
 .empty-state-title { font-size: 18px; margin: 0 0 6px; }
 .empty-state-text { max-width: 520px; margin: 0 auto; }
 .empty-state-actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+/* Formulare als Dialog (Review P4) */
+.modal { max-height: calc(100vh - 48px); overflow-y: auto; }
+.modal:focus { outline: none; }
+.modal-wide { width: 860px; }
+.modal .panel-header { margin-bottom: 12px; }
