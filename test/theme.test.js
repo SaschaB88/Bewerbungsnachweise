@@ -6,6 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { rendererSource } = require("./rendererSource");
 
 const load = () => import("../src/theme.mjs");
 
@@ -58,6 +59,6 @@ test("CSS: helles Theme überschreibt die Farbvariablen", () => {
 test("Renderer setzt das Theme vor dem ersten Rendern und bietet den Umschalter an", () => {
   const main = fs.readFileSync(path.join(__dirname, "..", "renderer", "main.jsx"), "utf8");
   assert.ok(main.indexOf("dataset.theme") < main.indexOf("root.render"));
-  const app = fs.readFileSync(path.join(__dirname, "..", "renderer", "App.jsx"), "utf8");
+  const app = rendererSource();
   assert.match(app, /<ThemeSwitcher \/>/);
 });

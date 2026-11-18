@@ -34,3 +34,6 @@ temp/
 
 # Miscellaneous
 *.pdf
+# Playwright
+test-results/
+playwright-report/

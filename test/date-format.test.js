@@ -6,6 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { rendererSource } = require("./rendererSource");
 
 const load = () => import("../src/dateFormat.mjs");
 // Mittwoch, 18.11.2026, 15:00 Ortszeit
@@ -64,7 +65,7 @@ test("machineDate liefert Werte für das datetime-Attribut", async () => {
 });
 
 test("Renderer: keine systemabhängigen toLocaleString()-Aufrufe, keine ID-Spalte", () => {
-  const app = fs.readFileSync(path.join(__dirname, "..", "renderer", "App.jsx"), "utf8");
+  const app = rendererSource();
   assert.ok(!/toLocale(Date|Time)?String\(\)/.test(app), "toLocaleString() ohne Locale gefunden");
   assert.ok(!app.includes("<th>ID</th>"), "ID-Spalte ist noch sichtbar");
   assert.ok(!/function formatDay\(/.test(app), "formatDay doppelt im Renderer");

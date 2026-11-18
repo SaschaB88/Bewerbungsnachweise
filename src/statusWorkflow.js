@@ -9,18 +9,9 @@
 //
 // Rein (kein Electron), damit testbar.
 
-const STATUS_OPTIONS = Object.freeze([
-  { value: "planned", label: "Geplant" },
-  { value: "applied", label: "Beworben" },
-  { value: "acknowledged", label: "Eingangsbestätigung" },
-  { value: "interview", label: "Vorstellungsgespräch" },
-  { value: "offer", label: "Angebot" },
-  { value: "hired", label: "Eingestellt" },
-  { value: "rejected", label: "Absage erhalten" },
-  { value: "withdrawn", label: "Zurückgezogen" },
-  { value: "no_response", label: "Keine Rückmeldung" },
-  { value: "on_hold", label: "Zurückgestellt" },
-]);
+// Die Liste selbst steht in src/statusOptions.json, damit Main-Prozess und
+// Renderer (Ersatzliste, falls IPC nicht antwortet) dieselbe Quelle nutzen.
+const STATUS_OPTIONS = Object.freeze(require("./statusOptions.json").map(o => Object.freeze({ ...o })));
 
 const STATUS_KEYS = Object.freeze(STATUS_OPTIONS.map(o => o.value));
 const DEFAULT_STATUS = "planned";

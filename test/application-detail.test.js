@@ -8,6 +8,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { rendererSource } = require("./rendererSource");
 const { openDatabase, createApplication, updateApplication, createActivity, getApplicationFull } = require("../src/db");
 
 const load = () => import("../src/applicationTimeline.mjs");
@@ -171,7 +172,7 @@ test("Renderer-CSP verbietet Inline-Script, eval und fremde Quellen", async () =
 test("Detailseite: kein separates Detailfenster und kein ungeprüftes HTML im Renderer", () => {
   const main = read("electron/main.js");
   const preload = read("preload/index.js");
-  const app = read("renderer/App.jsx");
+  const app = rendererSource();
   assert.ok(!main.includes("open-application-window"), "IPC für das alte Detailfenster entfernt");
   assert.ok(!preload.includes("openApplicationWindow"));
   assert.ok(!app.includes("openApplicationWindow"));
@@ -180,11 +181,12 @@ test("Detailseite: kein separates Detailfenster und kein ungeprüftes HTML im Re
   assert.match(main, /setWindowOpenHandler/);
   assert.match(main, /will-navigate/);
   // Die Detailseite verlinkt nur geprüfte Werte.
-  const detail = app.slice(app.indexOf("function ApplicationDetailPanel"));
+  const detail = read("renderer/components/ApplicationDetailPanel.jsx") + read("renderer/components/links.jsx");
   const hrefs = detail.match(/href=\{[^}]+\}/g) || [];
   assert.ok(hrefs.length >= 2);
   for (const h of hrefs) assert.match(h, /^href=\{(href|mail|tel)\}$/, h);
-  const ext = app.slice(app.indexOf("function ExternalLink"), app.indexOf("function DetailField"));
+  const links = read("renderer/components/links.jsx");
+  const ext = links.slice(links.indexOf("function ExternalLink"), links.indexOf("function ContactPhone"));
   assert.match(ext, /const href = safeHttpUrl\(value\)/);
   assert.match(ext, /rel="noopener noreferrer"/);
 });

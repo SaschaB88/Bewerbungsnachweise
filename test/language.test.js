@@ -7,6 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { rendererFiles, rendererSource } = require("./rendererSource");
 
 const { openDatabase, createApplication, createActivity, createContact } = require("../src/db");
 
@@ -14,7 +15,7 @@ const root = path.join(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 const load = () => import("../src/userMessage.mjs");
 
-const RENDERER_FILES = ["renderer/App.jsx", "renderer/ProofPage.jsx", "renderer/index.html"];
+const RENDERER_FILES = [...rendererFiles(), "renderer/index.html"];
 
 // Sichtbarer Text ohne Kommentare und Import-Zeilen.
 function visibleSource(rel) {
@@ -53,13 +54,13 @@ test("keine Umschreibungen ohne Umlaute in der Oberfläche", () => {
 });
 
 test("Navigation und Seite heißen beide Aktivitäten", () => {
-  const app = read("renderer/App.jsx");
+  const app = rendererSource();
   assert.match(app, /setPage\('actions'\)}>Aktivitäten<\/button>/);
   assert.match(app, /<h1>Aktivitäten<\/h1>/);
 });
 
 test("Fehler im Renderer laufen über userMessage", () => {
-  for (const rel of ["renderer/App.jsx", "renderer/ProofPage.jsx"]) {
+  for (const rel of rendererFiles()) {
     const src = read(rel);
     assert.ok(!/\.message \|\| String\(/.test(src), `${rel} zeigt Fehlertexte ungefiltert`);
     assert.ok(!src.includes("Error invoking remote method"), `${rel} entfernt den IPC-Präfix selbst`);

@@ -1,6 +1,6 @@
 // Kurze Rückmeldungen als Toasts statt einer Textzeile im Seitenkopf
 // (Review P4). Reiner Zustand ohne React, damit die Node-Tests ihn prüfen
-// können; App.jsx hält die Liste per useReducer und zeigt sie an.
+// können; renderer/App.jsx hält die Liste per useReducer und zeigt sie an.
 
 export const MAX_TOASTS = 3
 export const TOAST_DURATION_MS = { success: 3000, info: 4000, error: 6000 }

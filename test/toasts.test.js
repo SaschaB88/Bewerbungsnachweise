@@ -6,9 +6,10 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
+const { rendererSource } = require("./rendererSource");
 
 const load = () => import("../src/toasts.mjs");
-const app = () => fs.readFileSync(path.join(__dirname, "..", "renderer", "App.jsx"), "utf8");
+const app = () => rendererSource();
 
 test("createToast: Art und Anzeigedauer", async () => {
   const { createToast, TOAST_DURATION_MS } = await load();
@@ -43,7 +44,8 @@ test("toastReducer: gleiche Meldung ersetzt die alte, leere wird ignoriert", asy
 });
 
 test("Renderer: keine Textzeile mehr für Meldungen, Toast-Region ist live", () => {
-  const src = app();
+  // Nachweis und Datensicherung zeigen Ergebnisse (Dateipfade) bewusst als Zeile.
+  const src = rendererSource({ exclude: ["renderer/pages/ProofPage.jsx", "renderer/pages/DataPage.jsx"] });
   assert.ok(!/className="notice"/.test(src), "notice-Zeile gefunden");
   assert.ok(!/setNotice\(/.test(src), "setNotice gefunden");
   assert.match(src, /className="toast-region" role="status" aria-live="polite"/);

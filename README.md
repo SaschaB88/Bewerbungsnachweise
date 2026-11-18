@@ -34,6 +34,7 @@ Alle Daten bleiben auf deinem Rechner. Es gibt kein Konto, keine Anmeldung und k
 - **Dokumente:** Anschreiben, Lebenslauf, Stellenanzeige oder Zeugnisse direkt an die Bewerbung hängen. Den Text der Stellenanzeige kannst du zusätzlich hineinkopieren, falls die Anzeige später offline geht.
 - **Suchen und Filtern:** Nach Firma, Stelle, Notizen oder Tags suchen, nach Status, Zeitraum oder Fundstelle filtern und erledigte Bewerbungen archivieren.
 - **Detailansicht mit Zeitstrahl:** Ein Klick auf eine Bewerbung zeigt alles auf einen Blick, inklusive eines Zeitstrahls aller Ereignisse.
+- **Datensicherung und Import:** Alle Daten samt Dokumenten in einer Datei sichern und wiederherstellen, bestehende Excel-Listen als CSV übernehmen.
 - **Helles und dunkles Design:** wählbar oder automatisch wie im Betriebssystem eingestellt.
 
 ---
@@ -45,17 +46,15 @@ Du musst nichts programmieren und nichts zusätzlich installieren.
 1. Öffne die Seite **[Releases](https://github.com/SaschaB88/Bewerbungsnachweise/releases)** (rechts auf der GitHub-Seite des Projekts).
 2. Lade beim obersten (neuesten) Eintrag die Datei für dein System herunter:
    - Windows: `bewerbungs-cockpit-windows-vX.Y.Z.zip`
-   - macOS: `bewerbungs-cockpit-mac-vX.Y.Z.zip`
    - Linux: `bewerbungs-cockpit-linux-vX.Y.Z.zip`
+
+   Für macOS gibt es derzeit keinen fertigen Download.
 3. Entpacke die ZIP-Datei an einen Ort deiner Wahl, zum Beispiel in `Dokumente\Bewerbungs-Cockpit`. (Windows: Rechtsklick auf die Datei, dann „Alle extrahieren …“.)
 4. Starte die App:
    - **Windows:** Ordner `win-unpacked` öffnen und `Bewerbungs-Cockpit.exe` doppelklicken. Tipp: Rechtsklick auf die Datei, dann „Senden an“ und „Desktop (Verknüpfung erstellen)“.
-   - **macOS:** Ordner `mac` öffnen und `Bewerbungs-Cockpit` starten.
    - **Linux:** Ordner `linux-unpacked` öffnen und `bewerbungs-cockpit` starten.
 
-**Warnhinweis beim ersten Start?** Die App ist nicht kostenpflichtig signiert, deshalb warnt das Betriebssystem beim ersten Öffnen.
-- Windows („Der Computer wurde durch Windows geschützt“): auf **Weitere Informationen** und dann **Trotzdem ausführen** klicken.
-- macOS („kann nicht geöffnet werden“): die App mit Rechtsklick und **Öffnen** starten und die Nachfrage bestätigen.
+**Warnhinweis beim ersten Start?** Die App ist nicht kostenpflichtig signiert, deshalb warnt Windows beim ersten Öffnen („Der Computer wurde durch Windows geschützt“). Auf **Weitere Informationen** und dann **Trotzdem ausführen** klicken.
 
 **Auf eine neue Version wechseln:** Neue ZIP-Datei herunterladen und entpacken, fertig. Deine Daten liegen getrennt vom Programm und bleiben erhalten (siehe [Wo liegen meine Daten?](#wo-liegen-meine-daten-sicherung)). Den alten Programmordner kannst du danach löschen.
 
@@ -74,12 +73,12 @@ Du musst nichts programmieren und nichts zusätzlich installieren.
 
 ## Die Bereiche im Überblick
 
-Links in der Seitenleiste findest du sechs Bereiche.
+Links in der Seitenleiste findest du sieben Bereiche.
 
 ### Dashboard
 Deine Startseite mit
 - **Kennzahlen:** offene Bewerbungen, diese Woche beworben, Antwortquote, Einladungsquote und durchschnittliche Tage bis zur Antwort.
-- **Als Nächstes:** alles, was überfällig ist, heute ansteht oder in den nächsten 7 Tagen fällig wird. Termine lassen sich hier direkt als `.ics` speichern.
+- **Als Nächstes:** alles, was überfällig ist, heute ansteht oder in den nächsten 7 Tagen fällig wird. Dazu kommt ein Hinweis **„Nachfassen?“** für Bewerbungen, die seit 14 Tagen ohne Rückmeldung und ohne Aktivität sind. Termine lassen sich hier direkt als `.ics` speichern.
 - **Monatsziel** mit Fortschrittsbalken.
 - **Offen nach Status** und **Verlauf aller Bewerbungen** als Übersicht.
 
@@ -88,7 +87,7 @@ Die Liste aller Bewerbungen.
 - Oben suchen (`Strg+F`) und filtern: nach Status, Zeitraum („Beworben von/bis“), Fundstelle und Tags. „Archivierte ausblenden“ blendet erledigte Bewerbungen aus. **Filter zurücksetzen** zeigt wieder alles.
 - Spaltenüberschrift anklicken, um zu sortieren.
 - Den **Status** direkt in der Tabelle ändern.
-- Hat eine Bewerbung seit mindestens 14 Tagen keine Antwort und keine Aktivität, schlägt die App **„Keine Rückmeldung?“** vor. Ein Klick setzt den Status entsprechend.
+- Wartet eine Bewerbung seit mindestens 6 Wochen ohne Antwort und ohne Aktivität, schlägt die App **„Keine Rückmeldung?“** vor. Ein Klick setzt den Status entsprechend.
 - Ein Klick auf eine Zeile öffnet die **Detailansicht** mit Zeitstrahl, Kontakten, Firma, weiteren Bewerbungen bei derselben Firma, allen Nachweis-Angaben und den Dokumenten.
 
 ### Firmen
@@ -102,6 +101,11 @@ Alles, was nach dem Abschicken passiert: Eingangsbestätigung, Telefoninterview,
 
 ### Nachweis
 Hier erstellst du die Liste für das Amt, siehe nächster Abschnitt.
+
+### Datensicherung
+- **Sicherung erstellen:** schreibt alle Daten und angehängten Dokumente in eine einzige Datei (`Bewerbungs-Cockpit-Sicherung_<Datum>.json`).
+- **Sicherung wiederherstellen:** ersetzt alle aktuellen Daten durch den Stand einer Sicherung. Vorher zeigt die App, was in der Datei steckt, und hebt den bisherigen Stand auf (`apptracker.json.before-restore` und Ordner `documents.before-restore`).
+- **Bewerbungen aus CSV importieren:** für eine Liste, die du bisher in Excel geführt hast. In Excel „Speichern unter“ → „CSV (Trennzeichen-getrennt)“ wählen. Die erste Zeile braucht Überschriften wie „Firma“, „Stelle“, „Datum“, „Status“, „Art der Bewerbung“, „Fundstelle“, „Link“ oder „Notizen“. Auch „CSV UTF-8“ funktioniert. Spalten, die die App nicht kennt, landen in den Notizen. Vor dem Import siehst du eine Vorschau mit allen Zeilen; fehlerhafte Zeilen und Bewerbungen, die es schon gibt, werden übersprungen.
 
 Unten in der Seitenleiste stellst du unter **Darstellung** das Design ein: „Wie System“, „Dunkel“ oder „Hell“.
 
@@ -145,7 +149,6 @@ Alle Daten liegen in einem Ordner auf deinem Rechner, getrennt vom Programm:
 | System | Ordner |
 |---|---|
 | Windows | `%APPDATA%\Bewerbungs-Cockpit` (in die Adresszeile des Explorers eingeben) |
-| macOS | `~/Library/Application Support/Bewerbungs-Cockpit` |
 | Linux | `~/.config/Bewerbungs-Cockpit` |
 
 Darin findest du:
@@ -153,9 +156,9 @@ Darin findest du:
 - `apptracker.json.bak1` bis `.bak5`: automatische Sicherungen der letzten Sitzungen.
 - Ordner `documents`: Kopien deiner angehängten Dateien.
 
-**Sicherung:** Kopiere einfach den ganzen Ordner, zum Beispiel auf einen USB-Stick. Die automatischen `.bak`-Dateien sichern nur die Daten, nicht die angehängten Dokumente.
+**Sicherung:** Am einfachsten über **Datensicherung → Sicherung erstellen**, das erfasst auch alle Dokumente. Alternativ den ganzen Ordner kopieren, zum Beispiel auf einen USB-Stick. Die automatischen `.bak`-Dateien sichern nur die Daten, nicht die angehängten Dokumente.
 
-**Umzug auf einen neuen Rechner:** App dort installieren, einmal starten und schließen, dann den gesicherten Ordner an dieselbe Stelle kopieren.
+**Umzug auf einen neuen Rechner:** App dort installieren, die Sicherungsdatei mitnehmen und unter **Datensicherung → Sicherung wiederherstellen** einspielen.
 
 ---
 
@@ -188,7 +191,7 @@ Ab hier geht es um den Quellcode. Zum Benutzen der App brauchst du diesen Teil n
 ### Technik
 - Oberfläche: React (Vite), Desktop-Hülle: Electron
 - Datenspeicher: eine JSON-Datei, keine Datenbank und keine nativen Module
-- Tests: eingebauter Test-Runner von Node.js (`node --test`)
+- Tests: eingebauter Test-Runner von Node.js (`node --test`) für die Logik, Vitest + Testing Library für die React-Formulare, Playwright für einen E2E-Rundgang durch die Electron-App
 
 ### Voraussetzungen
 - Node.js (die Release-Builds laufen mit Node 24) und npm
@@ -197,7 +200,10 @@ Ab hier geht es um den Quellcode. Zum Benutzen der App brauchst du diesen Teil n
 ### Befehle
 ```
 npm install              # Abhängigkeiten installieren
-npm test                 # Tests ausführen
+npm test                 # Logik- und Formular-Tests (test:unit + test:ui)
+npm run test:unit        # nur node --test (test/)
+npm run test:ui          # nur Vitest (renderer/__tests__/)
+npm run test:e2e         # Oberfläche bauen, dann Playwright-Rundgang (e2e/)
 
 npm run dev              # Vite-Dev-Server nur für die Oberfläche
 npm run start:electron   # Electron-Fenster starten (vorher build:renderer, sonst Ersatzseite)
@@ -213,26 +219,48 @@ Konsolen-Fallback erzwingen: `node -e "require('./src/boot').boot({forceFallback
 
 Entwicklungsläufe (`electron .`) verwenden einen eigenen Datenordner mit der Endung `-dev`, damit Testdaten nicht in der Datenbank der installierten App landen.
 
+Der E2E-Rundgang startet die App jedes Mal mit einem frischen Datenordner im Temp-Verzeichnis (Umgebungsvariable `BEWERBUNGS_COCKPIT_USER_DATA`, wirkt nur ungepackt) und löscht ihn danach. Echte Daten und das `-dev`-Profil bleiben unberührt. Falls Electron nach `npm install` nicht entpackt ist (z. B. unter neueren Node-Versionen), einmal `node node_modules/electron/install.js` ausführen.
+
 ### Projektaufbau
 - `electron/main.js`: Fenster, IPC, Datenzugriff, Erinnerungs-Timer, PDF-Export, Dokumentablage
 - `preload/index.js`: sichere Brücke zwischen Oberfläche und Main-Prozess (keine Node-APIs im Renderer)
-- `renderer/`: React-Oberfläche (`App.jsx`, `ProofPage.jsx`, `style.css`)
+- `renderer/`: React-Oberfläche
+  - `App.jsx`: Rahmen, Navigation, Tastenkürzel, Toasts
+  - `pages/`: eine Datei je Seite (Dashboard, Bewerbungen, Firmen, Kontakte, Aktivitäten, Nachweis, Datensicherung)
+  - `components/`: Dialog (`Modal.jsx` mit Fokusfalle), Detailseite, Statusauswahl, Dokumente, „Als Nächstes“, Monatsziel usw.
+  - `forms/`: ein Formular je Datentyp, Anlegen und Bearbeiten gemeinsam
+  - `hooks/`: Auswahllisten per IPC (`options.js`), Zustand über Seitenwechsel hinweg (`useSessionState.js`)
+  - `lib/format.js`: Anzeige-Helfer (Anschrift, Aktivitätstyp usw.)
+  - `DataStore.jsx`: gemeinsamer Datenstore (Context + `useReducer`); nach einer Änderung werden nur die betroffenen Listen neu geladen
+  - `appContext.js`: app-weite Kontexte für Toasts und „Neue Bewerbung“
+  - `style.css`
 - `src/db.js`: JSON-Speicher mit atomarem Schreiben (Temp-Datei + Umbenennen), Backups `.bak1` bis `.bak5` und Wiederherstellung bei beschädigter Datei
-- `src/statusWorkflow.js`: Status und erlaubte Übergänge
+- `src/statusWorkflow.js`: Status und erlaubte Übergänge; die Statusliste selbst steht in `src/statusOptions.json` (auch Ersatzliste im Renderer)
+- `src/httpUrl.mjs`: eine Prüfung für http(s)-Links in Renderer und Main-Prozess
 - `src/reminders.js`: Fristen, „Als Nächstes“, Desktop-Benachrichtigungen, `.ics`-Export
 - `src/proofExport.js`: Nachweis als PDF (HTML für `printToPDF`) und CSV (Semikolon, UTF-8 mit BOM, Schutz vor CSV-Injection)
 - `src/dashboardStats.js`, `src/monthlyGoal.js`: Kennzahlen und Monatsziel
 - `src/applicationFilter.mjs`, `src/applicationTimeline.mjs`: Suche/Filter/Sortierung und Zeitstrahl
+- `src/applicationFields.js`, `src/applicationForm.mjs`, `src/activityTypes.js`: Felder und Pflichtfeld-Prüfung der Bewerbung, feste Aktivitätstypen
+- `src/dataStore.mjs`: Logik des Renderer-Datenstores (welche Änderung welche Listen betrifft), ohne React und daher per `node --test` prüfbar
+- `src/focusTrap.mjs`, `src/shortcuts.mjs`: Fokusbehandlung in Dialogen (Tab bleibt im Dialog) und Tastenkürzel
+- `src/toasts.mjs`, `src/userMessage.mjs`, `src/dateFormat.mjs`, `src/theme.mjs`: Toasts, deutsche Fehlermeldungen, Datumsanzeige (de-DE) und helles/dunkles Design
+- `src/htmlSafety.js`, `src/rendererCsp.mjs`: HTML-Escaping im Main-Prozess und Content-Security-Policy des Fensters
+- `src/deleteImpact.js`: Warntext beim Löschen einer Bewerbung
 - `src/documentStore.js`, `src/documentService.js`: Dokumentablage unter `userData/documents/<Bewerbungs-ID>/`; geöffnet wird nur über `shell.openPath` auf geprüfte Pfade
+- `src/backup.js`: Sicherung als JSON mit allen Dokumenten (Base64 + SHA-256), Prüfung und Wiederherstellen mit Vorher-Kopie und Rücktausch bei Fehlern
+- `src/csvImport.js`: CSV-Import (UTF-8/Windows-1252, `;`/`,`/Tab), Spaltenzuordnung über Überschriften, Vorschau mit Probelauf, Import als Transaktion (`runInTransaction` in `src/db.js`)
 - `src/boot.js`, `src/dashboard.js`: Startlogik und Ersatzseite, falls `dist/` nicht gebaut ist
 - `scripts/`: Start, Migration, Seed
-- `test/`: Tests
+- `test/`: Tests für die Logik (`node --test`)
+- `renderer/__tests__/`: Komponententests der Formulare (Vitest, jsdom, `window.api` gemockt)
+- `e2e/`: Playwright-Rundgang durch die Electron-App mit eigenem Testprofil
 - `db/schema.sql`: nur noch historisch, wird nicht verwendet
 
 ### Branches, Versionen und Releases
 - Entwickelt wird auf `dev`. Releases entstehen über einen Pull Request von `dev` nach `master`.
-- Jeder Push auf `master` startet den Workflow `.github/workflows/release.yml`. Er baut Windows, macOS und Linux und legt ein GitHub-Release mit den ZIP-Dateien an.
-- Version: Der Workflow erhöht automatisch die Patch-Version des letzten Tags (`v0.3.1` → `v0.3.2`). Für einen größeren Sprung die Version in `package.json` erhöhen (zum Beispiel auf `0.4.0`), dann wird genau diese verwendet.
+- Jeder Push auf `master` startet den Workflow `.github/workflows/release.yml` (manuell auch über „Run workflow“). Er baut Windows und Linux und legt ein GitHub-Release mit den ZIP-Dateien an. macOS wird derzeit nicht gebaut.
+- Version: Der Workflow erhöht automatisch die Patch-Version des letzten Tags (`v0.5.0` → `v0.5.1`). Für einen größeren Sprung die Version in `package.json` erhöhen (zum Beispiel auf `0.6.0`); ist sie höher als der letzte Tag, wird genau diese verwendet. Gibt es noch gar keinen Tag, gilt ebenfalls die Version aus `package.json`.
 - Commits mit `[skip ci]` in der Nachricht lösen keinen Build aus.
 - Die Builds sind nicht signiert (`CSC_IDENTITY_AUTO_DISCOVERY=false`).
 
