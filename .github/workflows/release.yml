@@ -3,7 +3,7 @@ name: Build and Release
 on:
   push:
     branches:
-      - main
+      - master
   workflow_dispatch:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -43,7 +43,9 @@ jobs:
         run: npm run build:renderer
 
       - name: Build Electron package
-        run: npm run build:electron -- --${{ matrix.builder_flag }}
+        # Publishing is handled by the release job below; stop electron-builder
+        # from trying to publish on its own when it detects CI.
+        run: npm run build:electron -- --${{ matrix.builder_flag }} --publish never
 
       - name: Upload release directory
         uses: actions/upload-artifact@v4
