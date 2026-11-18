@@ -12,7 +12,7 @@ const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { computeDashboardStats, dashboardStatsView } = require("../src/dashboardStats");
 const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, linkContactToApplication, unlinkContactFromApplication, listCompanies, createCompany, updateCompany, deleteCompany, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getApplicationFieldOptions, getSettings, updateSettings, getDocumentKinds, updateDocument } = require("../src/db");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, linkContactToApplication, unlinkContactFromApplication, listCompanies, createCompany, updateCompany, deleteCompany, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getActivityTypeOptions, getApplicationFieldOptions, getSettings, updateSettings, getDocumentKinds, updateDocument } = require("../src/db");
 const { documentsRoot, ALLOWED_EXTENSIONS } = require("../src/documentStore");
 const { attachDocuments, documentFilePath, removeDocument, removeApplication, withFileStatus } = require("../src/documentService");
 const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
@@ -170,6 +170,8 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("get-status-options", async () => getStatusOptions());
+
+  ipcMain.handle("get-activity-type-options", async () => getActivityTypeOptions());
 
   ipcMain.handle("get-application-field-options", async () => getApplicationFieldOptions());
 

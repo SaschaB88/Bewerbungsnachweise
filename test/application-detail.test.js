@@ -188,3 +188,24 @@ test("Detailseite: kein separates Detailfenster und kein ungeprüftes HTML im Re
   assert.match(ext, /const href = safeHttpUrl\(value\)/);
   assert.match(ext, /rel="noopener noreferrer"/);
 });
+
+test("Zeitstrahl zeigt Aktivitätsart und Ergebnis, Ort/Link, Teilnehmer", async () => {
+  const { buildTimeline, activityDetail } = await import("../src/applicationTimeline.mjs");
+  const act = {
+    id: 4,
+    type: "interview",
+    type_label: "Vorstellungsgespräch",
+    date: "2026-11-05T10:00:00.000Z",
+    outcome: "Zweite Runde",
+    location: "https://meet.example/abc",
+    participants: "Frau Meier",
+    notes: "gut gelaufen",
+  };
+  assert.strictEqual(activityDetail(act), "Ergebnis: Zweite Runde\nOrt/Link: https://meet.example/abc\nTeilnehmer: Frau Meier\ngut gelaufen");
+  assert.strictEqual(activityDetail({ notes: "nur Notiz" }), "nur Notiz");
+  assert.strictEqual(activityDetail(null), "");
+  const entry = buildTimeline(full({}, [act]), { statusLabel: (k) => k, now: new Date(2026, 10, 18, 12, 0).getTime() })
+    .find(e => e.kind === "activity");
+  assert.strictEqual(entry.title, "Vorstellungsgespräch");
+  assert.match(entry.detail, /^Ergebnis: Zweite Runde/);
+});

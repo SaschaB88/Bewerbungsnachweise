@@ -23,6 +23,18 @@ export function safeHttpUrl(value) {
   return parsed.href
 }
 
+// Detailtext einer Aktivität im Zeitstrahl: Ergebnis, Ort/Link, Teilnehmer
+// (Review Punkt 15) und Notizen, je eine Zeile.
+export function activityDetail(act) {
+  if (!act) return ''
+  return [
+    act.outcome ? `Ergebnis: ${act.outcome}` : '',
+    act.location ? `Ort/Link: ${act.location}` : '',
+    act.participants ? `Teilnehmer: ${act.participants}` : '',
+    act.notes || '',
+  ].filter(Boolean).join('\n')
+}
+
 // mailto:-Link nur für schlichte Adressen (keine Parameter, keine Leerzeichen).
 export function safeMailto(value) {
   if (typeof value !== 'string') return null
@@ -108,8 +120,8 @@ export function buildTimeline(full, { statusLabel = k => k, now = Date.now() } =
       key: `activity-${act.id}`,
       kind: 'activity',
       at: act.date || act.created_at,
-      title: act.type || 'Aktivität',
-      detail: act.notes || '',
+      title: act.type_label || act.type || 'Aktivität',
+      detail: activityDetail(act),
       undated: !act.date,
       activityId: act.id,
     })

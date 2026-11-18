@@ -17,6 +17,15 @@ const {
   statusChange,
   getStatusOptions,
 } = require("./statusWorkflow");
+const {
+  ACTIVITY_TYPE_KEYS,
+  OTHER_ACTIVITY_TYPE,
+  MAX_ACTIVITY_TEXT_LENGTH,
+  toActivityTypeKey,
+  migrateLegacyActivityType,
+  activityTypeLabel,
+  getActivityTypeOptions,
+} = require("./activityTypes");
 
 // Version des Dateiformats. Jede Änderung an der Struktur erhöht sie und bekommt
 // einen Migrationsschritt in migrateState().
@@ -36,7 +45,14 @@ const {
 //      statt über contacts[].application_id.
 //   8: Dokumente pro Bewerbung (documents, Dateien unter userData/documents)
 //      und Feld job_ad_text (kopierter Anzeigentext) je Bewerbung
-const SCHEMA_VERSION = 8;
+//   9: Aktivitätstyp als stabiler Schlüssel aus einer festen Liste
+//      ("interview" statt Freitext), eigene Bezeichnung für "Sonstiges" in
+//      type_detail sowie neue Felder location (Ort/Link), participants
+//      (Teilnehmer) und outcome (Ergebnis) je Aktivität
+const SCHEMA_VERSION = 9;
+
+// Freitextfelder einer Aktivität neben den Notizen (Review Punkt 15).
+const ACTIVITY_TEXT_FIELDS = Object.freeze(["location", "participants", "outcome"]);
 
 // Arten von Dokumenten an einer Bewerbung (Review Punkt 14).
 const DOCUMENT_KINDS = Object.freeze([
@@ -243,6 +259,10 @@ function migrateState(state, fromVersion, parsed = {}) {
   if (fromVersion < 7) migrateToCompanies(state, parsed);
   // 8: documents ist für Altdaten leer, job_ad_text ebenfalls
   // (normalizeApplicationFields), weitere Schritte sind nicht nötig.
+  // 9: normalizeActivityRow() übersetzt Freitext-Typen in Schlüssel. Bekannte
+  // Texte ("Phone Screen", "Vorstellungsgespräch" ...) werden zum passenden
+  // Typ, alle anderen zu "Sonstiges" mit dem bisherigen Text als type_detail,
+  // sodass nichts verloren geht. location, participants und outcome sind leer.
 }
 
 // Schritt 7: Firmen aus den Firmennamen der Bewerbungen bilden und die
@@ -486,14 +506,69 @@ function normalizeContactRow(row) {
 
 function normalizeActivityRow(row) {
   if (!row || typeof row !== "object") return null;
-  return {
+  // Gespeicherte Schlüssel bleiben; Freitext (Schema < 9) wird übersetzt.
+  let type;
+  let typeDetail = cleanActivityText(row.type_detail);
+  if (typeof row.type === "string" && ACTIVITY_TYPE_KEYS.includes(row.type)) {
+    type = row.type;
+  } else {
+    const migrated = migrateLegacyActivityType(row.type);
+    type = migrated.type;
+    typeDetail = typeDetail || migrated.type_detail;
+  }
+  const out = {
     id: Number(row.id) > 0 ? Number(row.id) : 0,
     application_id: Number(row.application_id) > 0 ? Number(row.application_id) : 0,
-    type: typeof row.type === "string" ? row.type : "",
+    type,
+    type_detail: type === OTHER_ACTIVITY_TYPE ? typeDetail : null,
     date: normalizeDate(row.date, true),
     notes: typeof row.notes === "string" && row.notes ? row.notes : null,
     created_at: normalizeDate(row.created_at),
   };
+  for (const name of ACTIVITY_TEXT_FIELDS) out[name] = cleanActivityText(row[name]);
+  return out;
+}
+
+// Getrimmter Text oder null; zu lange Werte werden gekürzt.
+function cleanActivityText(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, MAX_ACTIVITY_TEXT_LENGTH) : null;
+}
+
+// Prüft einen Aktivitätstyp aus Formular/IPC. Akzeptiert Schlüssel und
+// deutsche Bezeichnungen, liefert immer den Schlüssel.
+function parseActivityType(value) {
+  const key = toActivityTypeKey(value);
+  if (!key) {
+    const shown = typeof value === "string" ? value.trim() : value;
+    throw new Error(`Invalid activity type '${shown}'. Allowed: ${ACTIVITY_TYPE_KEYS.join(", ")}`);
+  }
+  return key;
+}
+
+// Wert eines optionalen Aktivitäts-Textfelds aus Formular/IPC.
+function parseActivityText(value, name) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") throw new Error(`Invalid '${name}'`);
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_ACTIVITY_TEXT_LENGTH) {
+    throw new Error(`'${name}' is too long (max. ${MAX_ACTIVITY_TEXT_LENGTH} characters)`);
+  }
+  return trimmed || null;
+}
+
+// Eingabe für type_detail: typeDetail oder type_detail.
+function activityDetailInput(input) {
+  return Object.prototype.hasOwnProperty.call(input, "typeDetail") ? input.typeDetail : input.type_detail;
+}
+
+function hasActivityDetailInput(input) {
+  return Object.prototype.hasOwnProperty.call(input, "typeDetail") || Object.prototype.hasOwnProperty.call(input, "type_detail");
+}
+
+function activityView(row) {
+  return { ...row, type_label: activityTypeLabel(row) };
 }
 
 function normalizeTagRow(row) {
@@ -701,7 +776,7 @@ function seedSampleData(db) {
   });
   createActivity(db, {
     applicationId: app.id,
-    type: "Phone Screen",
+    type: "phone_interview",
     date: new Date().toISOString(),
     notes: "Intro call",
   });
@@ -1384,7 +1459,7 @@ function listActivities(db) {
     .map(activity => {
       const application = db.state.applications.find(app => app.id === activity.application_id);
       return {
-        ...activity,
+        ...activityView(activity),
         application_company: application ? application.company : null,
       };
     });
@@ -1396,8 +1471,11 @@ function createActivity(db, input = {}) {
   if (!applicationId) throw new Error("'applicationId' is required");
   const application = db.state.applications.find(app => app.id === applicationId);
   if (!application) throw new Error("Application not found");
-  const type = typeof input.type === "string" ? input.type.trim() : "";
-  if (!type) throw new Error("'type' is required");
+  if (typeof input.type !== "string" || !input.type.trim()) throw new Error("'type' is required");
+  const type = parseActivityType(input.type);
+  const typeDetail = parseActivityText(activityDetailInput(input), "type_detail");
+  const texts = {};
+  for (const name of ACTIVITY_TEXT_FIELDS) texts[name] = parseActivityText(input[name], name);
   const dateRaw = typeof input.date === "string" ? input.date.trim() : "";
   if (dateRaw) {
     const parsed = new Date(dateRaw);
@@ -1409,8 +1487,10 @@ function createActivity(db, input = {}) {
     id,
     application_id: applicationId,
     type,
+    type_detail: type === OTHER_ACTIVITY_TYPE ? typeDetail : null,
     date: dateRaw ? new Date(dateRaw).toISOString() : null,
     notes: notes || null,
+    ...texts,
     created_at: new Date().toISOString(),
   });
   persist(db);
@@ -1436,10 +1516,27 @@ function updateActivity(db, id, patch = {}) {
     }
   }
   if (Object.prototype.hasOwnProperty.call(patch, "type")) {
-    const type = typeof patch.type === "string" ? patch.type.trim() : "";
-    if (!type) throw new Error("'type' cannot be empty");
+    if (typeof patch.type !== "string" || !patch.type.trim()) throw new Error("'type' cannot be empty");
+    const type = parseActivityType(patch.type);
     if (type !== activity.type) {
       activity.type = type;
+      changed = true;
+    }
+  }
+  // Eigene Bezeichnung gibt es nur bei "Sonstiges"; ein Wechsel auf einen
+  // anderen Typ leert sie.
+  let nextDetail = activity.type_detail;
+  if (hasActivityDetailInput(patch)) nextDetail = parseActivityText(activityDetailInput(patch), "type_detail");
+  if (activity.type !== OTHER_ACTIVITY_TYPE) nextDetail = null;
+  if (nextDetail !== activity.type_detail) {
+    activity.type_detail = nextDetail;
+    changed = true;
+  }
+  for (const name of ACTIVITY_TEXT_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(patch, name)) continue;
+    const next = parseActivityText(patch[name], name);
+    if (next !== activity[name]) {
+      activity[name] = next;
       changed = true;
     }
   }
@@ -1513,7 +1610,7 @@ function getApplicationFull(db, id) {
       if (!b.date) return -1;
       return new Date(b.date) - new Date(a.date);
     })
-    .map(row => ({ ...row }));
+    .map(activityView);
   const tags = db.state.applicationTags
     .filter(row => row.application_id === appId)
     .map(row => db.state.tags.find(tag => tag.id === row.tag_id))
@@ -1733,6 +1830,8 @@ function ensureJsonDb(db) {
 module.exports = {
   allowedStatuses,
   getStatusOptions,
+  getActivityTypeOptions,
+  ACTIVITY_TEXT_FIELDS,
   SCHEMA_VERSION,
   getApplicationFieldOptions,
   BACKUP_COUNT,

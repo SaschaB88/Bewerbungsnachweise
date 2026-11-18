@@ -5,7 +5,7 @@ Verwalte deine Bewerbungen lokal, schnell und sicher:
 - Status direkt in der Tabelle ändern; jeder Wechsel landet mit Datum im Statusverlauf
 - Fristen (Bewerbungsschluss, Nachfassen) und Termine im Dashboard-Block „Als Nächstes“, mit Desktop-Benachrichtigung und `.ics`-Export
 - Firmen mit Anschrift; Kontakte gehören zu einer Firma und lassen sich mit mehreren Bewerbungen verknüpfen; die Detailansicht zeigt frühere Bewerbungen bei derselben Firma
-- Aktivitäten erfassen
+- Aktivitäten erfassen: Art aus einer festen Liste (Telefoninterview, Vorstellungsgespräch, Assessment, Nachfassen, Eingangsbestätigung, Absage erhalten, Sonstiges mit eigener Bezeichnung), dazu Ort/Link, Teilnehmer und Ergebnis; die Aktivitätenliste lässt sich nach Art filtern
 - React-Oberfläche (Vite) + Electron-Shell; JSON-Datei als Datenspeicher
 
 ## Schnellstart

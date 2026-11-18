@@ -4,7 +4,7 @@ import {
   DEFAULT_FILTERS, DEFAULT_SORT, filterApplications, sortApplications, nextSort,
   hasActiveFilters, distinctSources, parseTagInput, formatTagInput,
 } from '../src/applicationFilter.mjs'
-import { buildTimeline, formatTimelineDate, safeHttpUrl, safeMailto, safeTel } from '../src/applicationTimeline.mjs'
+import { activityDetail, buildTimeline, formatTimelineDate, safeHttpUrl, safeMailto, safeTel } from '../src/applicationTimeline.mjs'
 
 export default function App() {
   const [showForm, setShowForm] = useState(false)
@@ -1437,6 +1437,8 @@ function ActionsPage() {
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [confirmItem, setConfirmItem] = useState(null);
+  const [typeFilter, setTypeFilter] = useState('');
+  const typeOptions = useActivityTypeOptions();
 
   const mountedRef = React.useRef(true);
 
@@ -1470,6 +1472,12 @@ function ActionsPage() {
 
   const hasApplications = applications.length > 0;
   const rowClickable = !showForm && !editItem;
+  // Auswertung nach Art (Review Punkt 15): Anzahl je Typ und Filter.
+  const typeCounts = activities.reduce((acc, act) => {
+    acc[act.type] = (acc[act.type] || 0) + 1;
+    return acc;
+  }, {});
+  const visibleActivities = typeFilter ? activities.filter(act => act.type === typeFilter) : activities;
 
   return (
     <div>
@@ -1496,9 +1504,9 @@ function ActionsPage() {
       {notice && <p className="notice">{notice}</p>}
       {showForm && (
         <div className="panel" style={{ marginBottom: 16 }}>
-          <AddActivityForm
+          <ActivityForm
             applications={applications}
-            onCreated={async () => {
+            onSaved={async () => {
               setShowForm(false);
               setNotice('Aktivitaet gespeichert');
               setTimeout(() => setNotice(null), 2500);
@@ -1515,19 +1523,33 @@ function ActionsPage() {
           <p>Keine Aktivitaeten gespeichert.</p>
         ) : (
           <div className="panel">
+            <div className="actions" style={{ marginBottom: 12 }}>
+              <label htmlFor="activity-type-filter">Art:</label>
+              <select
+                id="activity-type-filter"
+                value={typeFilter}
+                onChange={(event) => setTypeFilter(event.target.value)}
+              >
+                <option value="">Alle ({activities.length})</option>
+                {typeOptions.map(o => (
+                  <option key={o.value} value={o.value}>{o.label} ({typeCounts[o.value] || 0})</option>
+                ))}
+              </select>
+            </div>
+            {visibleActivities.length === 0 && <p>Keine Aktivitaeten dieser Art.</p>}
             <table className="table">
               <thead>
                 <tr>
-                  <th>Typ</th>
+                  <th>Art</th>
                   <th>Bewerbung</th>
                   <th>Datum</th>
-                  <th>Notizen</th>
+                  <th>Details</th>
                   <th>Erstellt</th>
                   <th>Aktionen</th>
                 </tr>
               </thead>
               <tbody>
-                {activities.map(act => {
+                {visibleActivities.map(act => {
                   const companyLabel = act.application_company
                     ? (act.application_role ? `${act.application_company} (${act.application_role})` : act.application_company)
                     : '-';
@@ -1543,10 +1565,10 @@ function ActionsPage() {
                   } : {};
                   return (
                     <tr key={act.id} {...rowProps}>
-                      <td>{act.type}</td>
+                      <td>{activityLabel(act, typeOptions)}</td>
                       <td>{companyLabel}</td>
                       <td>{formattedDate}{isUpcoming(act.date) && <> <span className="badge">Termin</span></>}</td>
-                      <td className="prewrap">{act.notes || ''}</td>
+                      <td className="prewrap">{activityDetail(act)}</td>
                       <td>{createdAt}</td>
                       <td>
                         <div className="actions">
@@ -1591,7 +1613,7 @@ function ActionsPage() {
       )}
       {editItem && (
         <div className="panel" style={{ marginTop: 16 }}>
-          <EditActivityForm
+          <ActivityForm
             applications={applications}
             item={editItem}
             onCancel={() => setEditItem(null)}
@@ -1609,7 +1631,7 @@ function ActionsPage() {
         <div className="modal-backdrop" onClick={() => setConfirmItem(null)}>
           <div className="modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
             <h2>Aktivitaet loeschen?</h2>
-            <p>Moechtest du die Aktivitaet "{confirmItem.type}" wirklich loeschen? Diese Aktion kann nicht rueckgaengig gemacht werden.</p>
+            <p>Moechtest du die Aktivitaet "{activityLabel(confirmItem, typeOptions)}" wirklich loeschen? Diese Aktion kann nicht rueckgaengig gemacht werden.</p>
             <div className="modal-actions">
               <button className="btn btn-ghost" onClick={() => setConfirmItem(null)}>Abbrechen</button>
               <button
@@ -1638,131 +1660,235 @@ function ActionsPage() {
   );
 }
 
-function AddActivityForm({ applications, onCreated }) {
-  const [form, setForm] = useState({
-    applicationId: applications.length ? String(applications[0].id) : '',
-    type: '',
-    date: '',
-    notes: '',
-  });
-  const [error, setError] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const typeRef = React.useRef(null);
+// Aktivitätstypen (Quelle: src/activityTypes.js, per IPC). Diese Liste greift
+// nur, falls der Main-Prozess nicht antwortet.
+const DEFAULT_ACTIVITY_TYPE_OPTIONS = [
+  { value: 'phone_interview', label: 'Telefoninterview' },
+  { value: 'interview', label: 'Vorstellungsgespräch' },
+  { value: 'assessment', label: 'Assessment' },
+  { value: 'follow_up', label: 'Nachfassen' },
+  { value: 'acknowledgement', label: 'Eingangsbestätigung' },
+  { value: 'rejection', label: 'Absage erhalten' },
+  { value: 'other', label: 'Sonstiges' },
+]
+
+function useActivityTypeOptions() {
+  const [options, setOptions] = useState(DEFAULT_ACTIVITY_TYPE_OPTIONS)
+  useEffect(() => {
+    let alive = true
+    Promise.resolve(window.api?.getActivityTypeOptions?.())
+      .then(o => { if (alive && Array.isArray(o) && o.length) setOptions(o) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  return options
+}
+
+// Anzeigetext einer Aktivität; type_label kommt aus der Datenbank.
+function activityLabel(act, options = DEFAULT_ACTIVITY_TYPE_OPTIONS) {
+  if (!act) return ''
+  if (act.type_label) return act.type_label
+  if (act.type === 'other' && act.type_detail) return act.type_detail
+  return (options.find(o => o.value === act.type) || {}).label || act.type || ''
+}
+
+function activityFormState(item, applications) {
+  return {
+    applicationId: item?.application_id
+      ? String(item.application_id)
+      : (applications.length ? String(applications[0].id) : ''),
+    type: item?.type || '',
+    typeDetail: item?.type_detail || '',
+    date: item ? toDateTimeLocalValue(item.date) : '',
+    location: item?.location || '',
+    participants: item?.participants || '',
+    outcome: item?.outcome || '',
+    notes: item?.notes || '',
+  }
+}
+
+// Formular zum Erfassen (ohne item) und Bearbeiten (mit item) einer Aktivität.
+function ActivityForm({ applications, item = null, onCancel, onSaved }) {
+  const typeOptions = useActivityTypeOptions()
+  const isEdit = Boolean(item)
+  const [form, setForm] = useState(() => activityFormState(item, applications))
+  const [error, setError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const typeRef = React.useRef(null)
 
   useEffect(() => {
-    setTimeout(() => { try { typeRef.current?.focus(); } catch {} }, 0);
-    const onHardFocus = () => { try { typeRef.current?.focus(); } catch {} };
-    window.addEventListener('hardFocusReset', onHardFocus);
-    return () => window.removeEventListener('hardFocusReset', onHardFocus);
-  }, []);
+    setTimeout(() => { try { typeRef.current?.focus() } catch {} }, 0)
+    const onHardFocus = () => { try { typeRef.current?.focus() } catch {} }
+    window.addEventListener('hardFocusReset', onHardFocus)
+    return () => window.removeEventListener('hardFocusReset', onHardFocus)
+  }, [])
 
   useEffect(() => {
-    if (!applications.length) return;
-    setForm(prev => {
-      if (prev.applicationId) return prev;
-      return { ...prev, applicationId: String(applications[0].id) };
-    });
-  }, [applications]);
+    if (item) setForm(activityFormState(item, applications))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item])
+
+  useEffect(() => {
+    if (isEdit || !applications.length) return
+    setForm(prev => (prev.applicationId ? prev : { ...prev, applicationId: String(applications[0].id) }))
+  }, [applications, isEdit])
 
   function onChange(event) {
-    const { name, value } = event.target;
-    setForm(prev => ({ ...prev, [name]: value }));
+    const { name, value } = event.target
+    setForm(prev => ({ ...prev, [name]: value }))
   }
 
   async function onSubmit(event) {
-    event.preventDefault();
-    setError(null);
+    event.preventDefault()
+    setError(null)
     if (!applications.length) {
-      setError('Bitte zuerst eine Bewerbung anlegen');
-      return;
+      setError('Bitte zuerst eine Bewerbung anlegen')
+      return
     }
     if (!form.applicationId) {
-      setError('Bitte eine Bewerbung auswaehlen');
-      return;
+      setError('Bitte eine Bewerbung auswählen')
+      return
     }
-    const type = form.type.trim();
-    if (!type) {
-      setError('Typ ist erforderlich');
-      return;
+    if (!typeOptions.some(o => o.value === form.type)) {
+      setError('Bitte eine Art auswählen')
+      return
     }
-    const dateValue = form.date.trim();
-    let isoDate = null;
+    const dateValue = form.date.trim()
+    let isoDate = null
     if (dateValue) {
-      const parsed = new Date(dateValue);
+      const parsed = new Date(dateValue)
       if (Number.isNaN(parsed.getTime())) {
-        setError('Bitte gueltiges Datum angeben');
-        return;
+        setError('Bitte gültiges Datum angeben')
+        return
       }
-      isoDate = parsed.toISOString();
+      isoDate = parsed.toISOString()
     }
-    const notes = form.notes.trim();
+    const text = name => form[name].trim() || null
+    const payload = {
+      applicationId: Number(form.applicationId),
+      type: form.type,
+      typeDetail: form.type === 'other' ? text('typeDetail') : null,
+      date: isoDate,
+      location: text('location'),
+      participants: text('participants'),
+      outcome: text('outcome'),
+      notes: text('notes'),
+    }
     try {
-      setSubmitting(true);
-      await window.api.createActivity({
-        applicationId: Number(form.applicationId),
-        type,
-        date: isoDate || undefined,
-        notes: notes || undefined,
-      });
-      setForm(prev => ({
-        ...prev,
-        type: '',
-        date: '',
-        notes: '',
-      }));
-      onCreated && onCreated();
+      setSubmitting(true)
+      if (isEdit) {
+        await window.api.updateActivity({ id: item.id, ...payload })
+      } else {
+        await window.api.createActivity(payload)
+        setForm(prev => ({ ...activityFormState(null, applications), applicationId: prev.applicationId }))
+      }
+      onSaved && onSaved()
     } catch (err) {
-      setError(err?.message || String(err));
+      setError(err?.message || String(err))
     } finally {
-      setSubmitting(false);
+      setSubmitting(false)
     }
   }
 
   return (
     <form onSubmit={onSubmit}>
       <div className="panel-header">
-        <h2 className="panel-title">Neue Aktivitaet</h2>
-        <p className="panel-subtitle">Dokumentiere einen Schritt in deinem Bewerbungsprozess.</p>
+        <h2 className="panel-title">{isEdit ? 'Aktivität bearbeiten' : 'Neue Aktivität'}</h2>
+        <p className="panel-subtitle">
+          {isEdit ? 'Passe die Details deiner Aktivität an.' : 'Dokumentiere einen Schritt in deinem Bewerbungsprozess.'}
+        </p>
       </div>
       <div className="form-grid">
         <div className="form-row full">
-          <label>Bewerbung*:</label>
+          <label htmlFor="activity-application">Bewerbung*:</label>
           <select
+            id="activity-application"
             name="applicationId"
             value={form.applicationId}
             onChange={onChange}
             disabled={!applications.length}
             required
           >
-            <option value="">Bitte auswaehlen</option>
+            <option value="">Bitte auswählen</option>
             {applications.map(app => (
               <option key={app.id} value={app.id}>{app.company}{app.role ? ` (${app.role})` : ''}</option>
             ))}
           </select>
         </div>
         <div className="form-row">
-          <label>Typ*:</label>
-          <input
+          <label htmlFor="activity-type">Art*:</label>
+          <select
+            id="activity-type"
             ref={typeRef}
             name="type"
             value={form.type}
             onChange={onChange}
-            placeholder="z. B. Telefoninterview"
             required
-          />
+          >
+            <option value="">Bitte auswählen</option>
+            {typeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
         </div>
         <div className="form-row">
-          <label>Datum:</label>
+          <label htmlFor="activity-date">Datum:</label>
           <input
+            id="activity-date"
             type="datetime-local"
             name="date"
             value={form.date}
             onChange={onChange}
           />
         </div>
+        {form.type === 'other' && (
+          <div className="form-row full">
+            <label htmlFor="activity-type-detail">Bezeichnung:</label>
+            <input
+              id="activity-type-detail"
+              name="typeDetail"
+              value={form.typeDetail}
+              onChange={onChange}
+              maxLength={500}
+              placeholder="z. B. Probearbeit"
+            />
+          </div>
+        )}
+        <div className="form-row">
+          <label htmlFor="activity-location">Ort/Link:</label>
+          <input
+            id="activity-location"
+            name="location"
+            value={form.location}
+            onChange={onChange}
+            maxLength={500}
+            placeholder="Adresse oder Link zum Videocall"
+          />
+        </div>
+        <div className="form-row">
+          <label htmlFor="activity-participants">Teilnehmer:</label>
+          <input
+            id="activity-participants"
+            name="participants"
+            value={form.participants}
+            onChange={onChange}
+            maxLength={500}
+            placeholder="z. B. Frau Meier (HR), Teamleitung"
+          />
+        </div>
         <div className="form-row full">
-          <label>Notizen:</label>
+          <label htmlFor="activity-outcome">Ergebnis:</label>
+          <input
+            id="activity-outcome"
+            name="outcome"
+            value={form.outcome}
+            onChange={onChange}
+            maxLength={500}
+            placeholder="z. B. Einladung zur zweiten Runde"
+          />
+        </div>
+        <div className="form-row full">
+          <label htmlFor="activity-notes">Notizen:</label>
           <textarea
+            id="activity-notes"
             name="notes"
             value={form.notes}
             onChange={onChange}
@@ -1773,146 +1899,15 @@ function AddActivityForm({ applications, onCreated }) {
       </div>
       <div className="form-actions">
         {error && <div className="form-error">{error}</div>}
+        {onCancel && (
+          <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={submitting}>Abbrechen</button>
+        )}
         <button className="btn btn-primary" type="submit" disabled={submitting || !applications.length}>
-          {submitting ? 'Speichert...' : 'Aktivitaet speichern'}
+          {submitting ? 'Speichert...' : 'Aktivität speichern'}
         </button>
       </div>
     </form>
-  );
-}
-
-function EditActivityForm({ applications, item, onCancel, onSaved }) {
-  const [form, setForm] = useState({
-    applicationId: item.application_id ? String(item.application_id) : '',
-    type: item.type || '',
-    date: toDateTimeLocalValue(item.date),
-    notes: item.notes || '',
-  });
-  const [error, setError] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const typeRef = React.useRef(null);
-
-  useEffect(() => {
-    setTimeout(() => { try { typeRef.current?.focus(); } catch {} }, 0);
-    const onHardFocus = () => { try { typeRef.current?.focus(); } catch {} };
-    window.addEventListener('hardFocusReset', onHardFocus);
-    return () => window.removeEventListener('hardFocusReset', onHardFocus);
-  }, []);
-
-  useEffect(() => {
-    setForm({
-      applicationId: item.application_id ? String(item.application_id) : '',
-      type: item.type || '',
-      date: toDateTimeLocalValue(item.date),
-      notes: item.notes || '',
-    });
-  }, [item]);
-
-  function onChange(event) {
-    const { name, value } = event.target;
-    setForm(prev => ({ ...prev, [name]: value }));
-  }
-
-  async function onSubmit(event) {
-    event.preventDefault();
-    setError(null);
-    if (!form.applicationId) {
-      setError('Bitte eine Bewerbung auswaehlen');
-      return;
-    }
-    const type = form.type.trim();
-    if (!type) {
-      setError('Typ ist erforderlich');
-      return;
-    }
-    const dateValue = form.date.trim();
-    let isoDate = null;
-    if (dateValue) {
-      const parsed = new Date(dateValue);
-      if (Number.isNaN(parsed.getTime())) {
-        setError('Bitte gueltiges Datum angeben');
-        return;
-      }
-      isoDate = parsed.toISOString();
-    }
-    const notes = form.notes.trim();
-    const notesPayload = notes ? notes : null;
-    try {
-      setSubmitting(true);
-      await window.api.updateActivity({
-        id: item.id,
-        applicationId: Number(form.applicationId),
-        type,
-        date: dateValue ? isoDate : null,
-        notes: notesPayload,
-      });
-      onSaved && onSaved();
-    } catch (err) {
-      setError(err?.message || String(err));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <form onSubmit={onSubmit}>
-      <div className="panel-header">
-        <h2 className="panel-title">Aktivitaet bearbeiten</h2>
-        <p className="panel-subtitle">Passe die Details deiner Aktivitaet an.</p>
-      </div>
-      <div className="form-grid">
-        <div className="form-row full">
-          <label>Bewerbung*:</label>
-          <select
-            name="applicationId"
-            value={form.applicationId}
-            onChange={onChange}
-            required
-          >
-            <option value="">Bitte auswaehlen</option>
-            {applications.map(app => (
-              <option key={app.id} value={app.id}>{app.company}{app.role ? ` (${app.role})` : ''}</option>
-            ))}
-          </select>
-        </div>
-        <div className="form-row">
-          <label>Typ*:</label>
-          <input
-            ref={typeRef}
-            name="type"
-            value={form.type}
-            onChange={onChange}
-            required
-          />
-        </div>
-        <div className="form-row">
-          <label>Datum:</label>
-          <input
-            type="datetime-local"
-            name="date"
-            value={form.date}
-            onChange={onChange}
-          />
-        </div>
-        <div className="form-row full">
-          <label>Notizen:</label>
-          <textarea
-            name="notes"
-            value={form.notes}
-            onChange={onChange}
-            rows={4}
-          />
-        </div>
-      </div>
-      <div className="form-actions">
-        {error && <div className="form-error">{error}</div>}
-        <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={submitting}>Abbrechen</button>
-        <button className="btn btn-primary" type="submit" disabled={submitting}>
-          {submitting ? 'Speichert...' : 'Aktivitaet speichern'}
-        </button>
-      </div>
-    </form>
-  );
+  )
 }
 
 
@@ -2617,7 +2612,7 @@ function ApplicationDetailPanel({ applicationId, onClose }) {
             {/* Die Formulare bekommen nur diese Bewerbung zur Auswahl, sie ist damit vorausgewählt. */}
             {form === 'activity' && (
               <div className="panel detail-form">
-                <AddActivityForm applications={[a]} onCreated={() => saved('Aktivität gespeichert')} />
+                <ActivityForm applications={[a]} onSaved={() => saved('Aktivität gespeichert')} />
               </div>
             )}
             {form === 'contact' && (

@@ -20,6 +20,14 @@ contextBridge.exposeInMainWorld("api", {
       return null;
     }
   },
+  // [{ value, label }] der Aktivitätstypen; null wie bei getStatusOptions.
+  getActivityTypeOptions: async () => {
+    try {
+      return await ipcRenderer.invoke("get-activity-type-options");
+    } catch {
+      return null;
+    }
+  },
   getApplicationFieldOptions: async () => {
     try {
       return await ipcRenderer.invoke("get-application-field-options");
