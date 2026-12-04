@@ -13,8 +13,10 @@ export async function launchApp() {
     throw new Error('dist/index.html fehlt: zuerst "npm run build:renderer" ausführen (npm run test:e2e macht das automatisch).')
   }
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'bewerbungs-cockpit-e2e-'))
+  // Auf Linux-Runnern hat chrome-sandbox kein SUID-Bit; dort ohne OS-Sandbox starten.
+  const args = process.env.CI && process.platform === 'linux' ? ['--no-sandbox', root] : [root]
   const app = await electron.launch({
-    args: [root],
+    args,
     cwd: root,
     env: { ...process.env, BEWERBUNGS_COCKPIT_USER_DATA: userData, ELECTRON_ENABLE_LOGGING: '0' },
   })
