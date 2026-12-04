@@ -725,7 +725,10 @@ function readOnlyError(db) {
 function persist(db) {
   if (!db || db.memory) return;
   // Innerhalb von runInTransaction wird erst am Ende einmal gespeichert.
-  if (db.batchDepth > 0) return;
+  if (db.batchDepth > 0) {
+    db.pendingWrite = true;
+    return;
+  }
   if (db.readOnly) throw readOnlyError(db);
   // Einmal pro Sitzung (vor dem ersten Schreiben) ein Backup des letzten
   // gültigen Stands anlegen.
@@ -735,6 +738,17 @@ function persist(db) {
   }
   const payload = JSON.stringify(db.state, null, 2);
   writeFileAtomic(db.path, payload);
+}
+
+// Macht aus einer schreibenden Funktion eine Einheit "alles oder nichts":
+// Scheitert das Speichern (gesperrte Datei, Platte voll), bleibt der Stand im
+// Speicher unverändert. Innerhalb einer äußeren Transaktion läuft die Funktion
+// direkt, dort sorgt die äußere für Rollback und das einmalige Speichern.
+function atomic(fn) {
+  return function atomicMutation(db, ...args) {
+    if (db && db.batchDepth > 0) return fn(db, ...args);
+    return runInTransaction(db, d => fn(d, ...args));
+  };
 }
 
 function assertWritable(db) {
@@ -748,17 +762,20 @@ function runInTransaction(db, fn) {
   ensureJsonDb(db);
   assertWritable(db);
   const snapshot = JSON.parse(JSON.stringify(db.state));
+  if (!db.batchDepth) db.pendingWrite = false;
   db.batchDepth = (db.batchDepth || 0) + 1;
   let result;
   try {
     result = fn(db);
   } catch (err) {
     db.batchDepth -= 1;
+    if (db.batchDepth === 0) db.pendingWrite = false;
     db.state = snapshot;
     throw err;
   }
   db.batchDepth -= 1;
-  if (db.batchDepth === 0) {
+  if (db.batchDepth === 0 && db.pendingWrite) {
+    db.pendingWrite = false;
     try {
       persist(db);
     } catch (err) {
@@ -833,6 +850,10 @@ function openDatabase(options = {}) {
 function seedSampleData(db) {
   ensureJsonDb(db);
   if (db.state.applications.length > 0) return;
+  runInTransaction(db, () => seedSampleRows(db));
+}
+
+function seedSampleRows(db) {
   const app = createApplication(db, {
     company: "OpenAI",
     role: "Software Engineer",
@@ -1909,25 +1930,25 @@ module.exports = {
   openDatabase,
   seedSampleData,
   getStats,
-  createApplication,
+  createApplication: atomic(createApplication),
   listApplications,
-  deleteApplication,
+  deleteApplication: atomic(deleteApplication),
   getApplicationDeleteImpact,
-  updateApplication,
+  updateApplication: atomic(updateApplication),
   listContacts,
-  createContact,
-  updateContact,
-  deleteContact,
-  linkContactToApplication,
-  unlinkContactFromApplication,
+  createContact: atomic(createContact),
+  updateContact: atomic(updateContact),
+  deleteContact: atomic(deleteContact),
+  linkContactToApplication: atomic(linkContactToApplication),
+  unlinkContactFromApplication: atomic(unlinkContactFromApplication),
   listCompanies,
-  createCompany,
-  updateCompany,
-  deleteCompany,
+  createCompany: atomic(createCompany),
+  updateCompany: atomic(updateCompany),
+  deleteCompany: atomic(deleteCompany),
   listActivities,
-  createActivity,
-  updateActivity,
-  deleteActivity,
+  createActivity: atomic(createActivity),
+  updateActivity: atomic(updateActivity),
+  deleteActivity: atomic(deleteActivity),
   getApplicationFull,
   listTags,
   MAX_TAG_LENGTH,
@@ -1935,12 +1956,12 @@ module.exports = {
   SETTINGS_FIELDS,
   MAX_MONTHLY_GOAL,
   getSettings,
-  updateSettings,
+  updateSettings: atomic(updateSettings),
   DOCUMENT_KINDS,
   getDocumentKinds,
   listDocuments,
   getDocument,
   addDocument,
-  updateDocument,
-  deleteDocument,
+  updateDocument: atomic(updateDocument),
+  deleteDocument: atomic(deleteDocument),
 };

@@ -135,3 +135,32 @@ test("readOnly-Datenbank verweigert das Speichern", t => {
   assert.throws(() => createApplication(db, { company: "Acme" }), /Speichern ist deaktiviert/);
   assert.ok(!fs.existsSync(file));
 });
+
+test("Fehlgeschlagenes Speichern nimmt jede Änderung zurück (alles oder nichts)", t => {
+  const { updateApplication, deleteApplication, createContact, createCompany, updateSettings } = require("../src/db");
+  const dir = makeTempDir(t);
+  const file = path.join(dir, "apptracker.json");
+  const db = openDatabase({ path: file });
+  const app = createApplication(db, { company: "Acme" });
+  const before = JSON.stringify(db.state);
+
+  // Schreibziel unerreichbar machen, damit persist() wirft.
+  const goodPath = db.path;
+  db.path = path.join(dir, "gibt-es-nicht", "apptracker.json");
+  const failing = [
+    () => createApplication(db, { company: "Beta" }),
+    () => updateApplication(db, app.id, { company: "Neu" }),
+    () => deleteApplication(db, app.id),
+    () => createContact(db, { applicationId: app.id, name: "Alex" }),
+    () => createCompany(db, { name: "Gamma" }),
+    () => updateSettings(db, { monthly_goal: 5 }),
+  ];
+  for (const run of failing) assert.throws(run);
+  assert.strictEqual(JSON.stringify(db.state), before, "Speicherstand unverändert");
+
+  // Nach dem Fehler funktioniert Speichern normal, ohne Dublette.
+  db.path = goodPath;
+  createApplication(db, { company: "Beta" });
+  assert.deepStrictEqual(companies(db), ["Acme", "Beta"]);
+  assert.deepStrictEqual(companies(openDatabase({ path: file })), ["Acme", "Beta"]);
+});
