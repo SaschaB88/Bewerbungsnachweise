@@ -19,6 +19,7 @@ const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
 const { collectReminders, groupReminders, dueForNotification, notificationContent, buildIcs, icsFileName } = require("../src/reminders");
 const { createBackup, backupFileName, writeBackupFile, readBackupFile, restoreBackup } = require("../src/backup");
 const { decodeCsvBuffer, buildImportPreview, importApplications, MAX_CSV_BYTES } = require("../src/csvImport");
+const { APP_ID } = require("../src/appId");
 const crypto = require("node:crypto");
 
 let dbHandle = null;
@@ -587,7 +588,7 @@ app.whenReady().then(() => {
 
   // Windows zeigt Benachrichtigungen nur mit gesetzter AppUserModelId an.
   if (process.platform === "win32") {
-    app.setAppUserModelId(isDev ? process.execPath : "com.example.bewerbungs-cockpit");
+    app.setAppUserModelId(isDev ? process.execPath : APP_ID);
   }
 
   const mainWindow = createWindow();
