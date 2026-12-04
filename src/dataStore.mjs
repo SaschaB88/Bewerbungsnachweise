@@ -31,6 +31,9 @@ export const AFFECTS = {
   activity: ['activities', 'applications', 'stats', 'reminders', 'detail'],
   document: ['detail'],
   settings: ['goal'],
+  // Zeit vergangen (Tageswechsel, Fenster wieder im Fokus): alles, was vom
+  // heutigen Datum abhängt, ist möglicherweise veraltet.
+  time: ['stats', 'goal', 'reminders'],
   // Wiederherstellen einer Sicherung ersetzt alles.
   restore: [...RESOURCES, 'detail'],
 }
@@ -99,4 +102,10 @@ export function dataReducer(state, action) {
 export function needsLoad(resource) {
   if (!resource || resource.loading) return false
   return !resource.loaded && !resource.error ? true : resource.stale
+}
+
+// Kalendertag in lokaler Zeit ("2026-12-04") zum Erkennen des Tageswechsels.
+export function dayKey(date = new Date()) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`
 }
