@@ -18,3 +18,30 @@ test("main.js kodiert die AppUserModelId nicht mehr fest", () => {
   assert.ok(!main.includes("com.example"));
   assert.match(main, /setAppUserModelId\([^)]*APP_ID/);
 });
+
+test("appId.js liest zur Laufzeit nicht aus package.json (build-Block fehlt im gepackten asar)", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "src", "appId.js"), "utf8");
+  assert.ok(!/require\([^)]*package\.json/.test(src));
+  assert.ok(!/\.build\b/.test(src));
+});
+
+test("APP_ID lädt auch ohne build-Block in package.json", () => {
+  const Module = require("node:module");
+  const pkgPath = require.resolve("../package.json");
+  const modPath = require.resolve("../src/appId");
+  const original = require.cache[pkgPath];
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+  delete pkg.build;
+  const stripped = new Module(pkgPath);
+  stripped.filename = pkgPath;
+  stripped.loaded = true;
+  stripped.exports = pkg;
+  require.cache[pkgPath] = stripped;
+  delete require.cache[modPath];
+  try {
+    assert.equal(require("../src/appId").APP_ID, "de.saschab88.bewerbungs-cockpit");
+  } finally {
+    delete require.cache[modPath];
+    if (original) require.cache[pkgPath] = original; else delete require.cache[pkgPath];
+  }
+});
