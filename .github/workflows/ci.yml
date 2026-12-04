@@ -49,5 +49,12 @@ jobs:
         # Erst hier laden, damit der Download nicht in das Start-Timeout der Tests fällt.
         run: node node_modules/electron/install.js
 
+      - name: DEBUG electron
+        continue-on-error: true
+        run: |
+          export BEWERBUNGS_COCKPIT_USER_DATA=$(mktemp -d)
+          ELECTRON_ENABLE_LOGGING=1 timeout 25 xvfb-run --auto-servernum npx electron --no-sandbox . 2>&1 | head -60
+          echo exit=$?
+
       - name: E2E tests
         run: xvfb-run --auto-servernum npx playwright test
