@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { openDatabase, createApplication, listApplications, BACKUP_COUNT } = require("../src/db");
+const { openDatabase, createApplication, listApplications, BACKUP_COUNT, DAILY_BACKUP_COUNT, WEEKLY_BACKUP_COUNT } = require("../src/db");
 
 function makeTempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apptracker-test-"));
@@ -163,4 +163,40 @@ test("Fehlgeschlagenes Speichern nimmt jede Änderung zurück (alles oder nichts
   createApplication(db, { company: "Beta" });
   assert.deepStrictEqual(companies(db), ["Acme", "Beta"]);
   assert.deepStrictEqual(companies(openDatabase({ path: file })), ["Acme", "Beta"]);
+});
+
+test("zeitbasierte Backups: eines pro Tag, bei langer Laufzeit, begrenzt auf 7 Tage und 4 Wochen", t => {
+  const dir = makeTempDir(t);
+  const file = path.join(dir, "apptracker.json");
+  const db = openDatabase({ path: file });
+  let n = 0;
+  // Eine einzige, wochenlang offene Sitzung: ein Schreibvorgang pro Tag.
+  for (let day = 0; day < 40; day++) {
+    db.now = () => new Date(2026, 0, 1 + day, 12, 0, 0);
+    createApplication(db, { company: `Firma ${++n}` });
+    createApplication(db, { company: `Firma ${++n}` }); // gleicher Tag: kein weiteres Backup
+  }
+  const daily = filesIn(dir).filter(x => x.includes(".daily-"));
+  const weekly = filesIn(dir).filter(x => x.includes(".weekly-"));
+  assert.strictEqual(daily.length, DAILY_BACKUP_COUNT);
+  assert.strictEqual(weekly.length, WEEKLY_BACKUP_COUNT);
+  // Das jüngste Tagesbackup ist vom 10. Februar (Tag 40) und enthält den Stand nach Tag 39.
+  assert.deepStrictEqual(daily[daily.length - 1], "apptracker.json.daily-2026-02-09");
+  const last = JSON.parse(fs.readFileSync(path.join(dir, "apptracker.json.daily-2026-02-09"), "utf8"));
+  assert.strictEqual(last.applications.length, 2 * 39);
+});
+
+test("Wiederherstellung fällt auf zeitbasierte Backups zurück", t => {
+  const dir = makeTempDir(t);
+  const file = path.join(dir, "apptracker.json");
+  const db = openDatabase({ path: file });
+  db.now = () => new Date(2026, 5, 1, 12);
+  createApplication(db, { company: "Alt" });
+  db.now = () => new Date(2026, 5, 2, 12);
+  createApplication(db, { company: "Neu" });
+  fs.writeFileSync(file, "{kaputt", "utf8");
+  const db2 = openDatabase({ path: file });
+  assert.ok(db2.recovery);
+  assert.strictEqual(db2.recovery.restoredFrom, `${file}.daily-2026-06-02`);
+  assert.deepStrictEqual(companies(db2), ["Alt"]);
 });
