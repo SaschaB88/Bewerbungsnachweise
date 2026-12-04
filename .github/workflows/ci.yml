@@ -1,12 +1,8 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - dev
   pull_request:
     branches:
-      - dev
       - master
   # Wird von release.yml aufgerufen: kein Release ohne grüne Tests.
   workflow_call:
