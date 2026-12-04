@@ -181,6 +181,10 @@ function resolveDbPath(preferredPath) {
 }
 
 const BACKUP_COUNT = 5;
+// Zeitbasierte Backups (zusätzlich zur Rotation pro Sitzung): je eine Kopie pro
+// Kalendertag für die letzten 7 Tage und eine pro Kalenderwoche für 4 Wochen.
+const DAILY_BACKUP_COUNT = 7;
+const WEEKLY_BACKUP_COUNT = 4;
 
 // Liest und validiert eine Datenbankdatei. Wirft bei leerer, unlesbarer oder
 // strukturell ungültiger Datei, damit der Aufrufer die Datei sichern kann,
@@ -395,6 +399,29 @@ function backupPath(filePath, index) {
   return `${filePath}.bak${index}`;
 }
 
+// Alle zeitbasierten Backups (täglich und wöchentlich), jüngste zuerst.
+function listTimedBackups(filePath) {
+  const dir = path.dirname(filePath);
+  const base = path.basename(filePath);
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  // Erst die Tagesbackups (jüngste zuerst), dann die Wochenbackups.
+  const out = [];
+  for (const kind of ["daily", "weekly"]) {
+    const prefix = `${base}.${kind}-`;
+    names
+      .filter(n => n.startsWith(prefix))
+      .sort()
+      .reverse()
+      .forEach(n => out.push(path.join(dir, n)));
+  }
+  return out;
+}
+
 function timestampForFileName(date = new Date()) {
   return date.toISOString().replace(/[:.]/g, "-");
 }
@@ -446,6 +473,16 @@ function loadState(filePath) {
     for (let i = 1; i <= BACKUP_COUNT; i++) {
       const candidate = backupPath(filePath, i);
       if (!fs.existsSync(candidate)) continue;
+      try {
+        const state = parseStateFile(candidate);
+        recovery.restoredFrom = candidate;
+        return { state, recovery };
+      } catch {
+        // nächstes Backup versuchen
+      }
+    }
+    // Danach die zeitbasierten Backups, jüngste zuerst.
+    for (const candidate of listTimedBackups(filePath)) {
       try {
         const state = parseStateFile(candidate);
         recovery.restoredFrom = candidate;
@@ -670,6 +707,66 @@ function rotateBackups(filePath) {
   fs.copyFileSync(filePath, backupPath(filePath, 1));
 }
 
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function dayKey(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+// ISO-8601-Kalenderwoche (Montag als Wochenbeginn), z. B. "2026-W49".
+function isoWeekKey(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${pad2(week)}`;
+}
+
+function dailyBackupPath(filePath, key) {
+  return `${filePath}.daily-${key}`;
+}
+
+function weeklyBackupPath(filePath, key) {
+  return `${filePath}.weekly-${key}`;
+}
+
+function pruneTimedBackups(filePath, kind, keep) {
+  const dir = path.dirname(filePath);
+  const prefix = `${path.basename(filePath)}.${kind}-`;
+  let names;
+  try {
+    names = fs.readdirSync(dir).filter(n => n.startsWith(prefix)).sort();
+  } catch {
+    return;
+  }
+  // Die Namen enthalten das Datum und sortieren daher chronologisch.
+  for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+    fs.rmSync(path.join(dir, name), { force: true });
+  }
+}
+
+// Legt (höchstens einmal pro Tag bzw. Woche) Kopien des letzten gültigen
+// Stands an. Läuft die App wochenlang, entstehen so trotzdem ältere Backups,
+// und mehrere Neustarts am selben Tag verdrängen sie nicht.
+function ensureTimedBackups(filePath, now) {
+  if (!fs.existsSync(filePath)) return;
+  const daily = dailyBackupPath(filePath, dayKey(now));
+  const weekly = weeklyBackupPath(filePath, isoWeekKey(now));
+  if (fs.existsSync(daily) && fs.existsSync(weekly)) return;
+  try {
+    parseStateFile(filePath);
+  } catch {
+    return;
+  }
+  if (!fs.existsSync(daily)) fs.copyFileSync(filePath, daily);
+  if (!fs.existsSync(weekly)) fs.copyFileSync(filePath, weekly);
+  pruneTimedBackups(filePath, "daily", DAILY_BACKUP_COUNT);
+  pruneTimedBackups(filePath, "weekly", WEEKLY_BACKUP_COUNT);
+}
+
 function renameWithRetry(from, to) {
   // Unter Windows kann ein Virenscanner die Zieldatei kurz sperren (EPERM/EBUSY).
   let lastErr;
@@ -725,7 +822,10 @@ function readOnlyError(db) {
 function persist(db) {
   if (!db || db.memory) return;
   // Innerhalb von runInTransaction wird erst am Ende einmal gespeichert.
-  if (db.batchDepth > 0) return;
+  if (db.batchDepth > 0) {
+    db.pendingWrite = true;
+    return;
+  }
   if (db.readOnly) throw readOnlyError(db);
   // Einmal pro Sitzung (vor dem ersten Schreiben) ein Backup des letzten
   // gültigen Stands anlegen.
@@ -733,8 +833,31 @@ function persist(db) {
     rotateBackups(db.path);
     db.backupRotated = true;
   }
+  // Zeitbasierte Backups: nur einmal pro Kalendertag prüfen (billig bei
+  // vielen Schreibvorgängen). Fehler dabei dürfen das Speichern nicht stoppen.
+  const now = typeof db.now === "function" ? db.now() : new Date();
+  const today = dayKey(now);
+  if (db.timedBackupDay !== today) {
+    try {
+      ensureTimedBackups(db.path, now);
+      db.timedBackupDay = today;
+    } catch {
+      // beim nächsten Speichern erneut versuchen
+    }
+  }
   const payload = JSON.stringify(db.state, null, 2);
   writeFileAtomic(db.path, payload);
+}
+
+// Macht aus einer schreibenden Funktion eine Einheit "alles oder nichts":
+// Scheitert das Speichern (gesperrte Datei, Platte voll), bleibt der Stand im
+// Speicher unverändert. Innerhalb einer äußeren Transaktion läuft die Funktion
+// direkt, dort sorgt die äußere für Rollback und das einmalige Speichern.
+function atomic(fn) {
+  return function atomicMutation(db, ...args) {
+    if (db && db.batchDepth > 0) return fn(db, ...args);
+    return runInTransaction(db, d => fn(d, ...args));
+  };
 }
 
 function assertWritable(db) {
@@ -748,17 +871,20 @@ function runInTransaction(db, fn) {
   ensureJsonDb(db);
   assertWritable(db);
   const snapshot = JSON.parse(JSON.stringify(db.state));
+  if (!db.batchDepth) db.pendingWrite = false;
   db.batchDepth = (db.batchDepth || 0) + 1;
   let result;
   try {
     result = fn(db);
   } catch (err) {
     db.batchDepth -= 1;
+    if (db.batchDepth === 0) db.pendingWrite = false;
     db.state = snapshot;
     throw err;
   }
   db.batchDepth -= 1;
-  if (db.batchDepth === 0) {
+  if (db.batchDepth === 0 && db.pendingWrite) {
+    db.pendingWrite = false;
     try {
       persist(db);
     } catch (err) {
@@ -826,6 +952,8 @@ function openDatabase(options = {}) {
     recovery,
     readOnly: Boolean(recovery && recovery.readOnly),
     backupRotated: false,
+    timedBackupDay: null,
+    now: null,
     batchDepth: 0,
   };
 }
@@ -833,6 +961,10 @@ function openDatabase(options = {}) {
 function seedSampleData(db) {
   ensureJsonDb(db);
   if (db.state.applications.length > 0) return;
+  runInTransaction(db, () => seedSampleRows(db));
+}
+
+function seedSampleRows(db) {
   const app = createApplication(db, {
     company: "OpenAI",
     role: "Software Engineer",
@@ -1901,6 +2033,8 @@ module.exports = {
   SCHEMA_VERSION,
   getApplicationFieldOptions,
   BACKUP_COUNT,
+  DAILY_BACKUP_COUNT,
+  WEEKLY_BACKUP_COUNT,
   resolveDbPath,
   runInTransaction,
   stateFromObject,
@@ -1909,25 +2043,25 @@ module.exports = {
   openDatabase,
   seedSampleData,
   getStats,
-  createApplication,
+  createApplication: atomic(createApplication),
   listApplications,
-  deleteApplication,
+  deleteApplication: atomic(deleteApplication),
   getApplicationDeleteImpact,
-  updateApplication,
+  updateApplication: atomic(updateApplication),
   listContacts,
-  createContact,
-  updateContact,
-  deleteContact,
-  linkContactToApplication,
-  unlinkContactFromApplication,
+  createContact: atomic(createContact),
+  updateContact: atomic(updateContact),
+  deleteContact: atomic(deleteContact),
+  linkContactToApplication: atomic(linkContactToApplication),
+  unlinkContactFromApplication: atomic(unlinkContactFromApplication),
   listCompanies,
-  createCompany,
-  updateCompany,
-  deleteCompany,
+  createCompany: atomic(createCompany),
+  updateCompany: atomic(updateCompany),
+  deleteCompany: atomic(deleteCompany),
   listActivities,
-  createActivity,
-  updateActivity,
-  deleteActivity,
+  createActivity: atomic(createActivity),
+  updateActivity: atomic(updateActivity),
+  deleteActivity: atomic(deleteActivity),
   getApplicationFull,
   listTags,
   MAX_TAG_LENGTH,
@@ -1935,12 +2069,12 @@ module.exports = {
   SETTINGS_FIELDS,
   MAX_MONTHLY_GOAL,
   getSettings,
-  updateSettings,
+  updateSettings: atomic(updateSettings),
   DOCUMENT_KINDS,
   getDocumentKinds,
   listDocuments,
   getDocument,
   addDocument,
-  updateDocument,
-  deleteDocument,
+  updateDocument: atomic(updateDocument),
+  deleteDocument: atomic(deleteDocument),
 };

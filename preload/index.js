@@ -2,14 +2,11 @@
 
 const { contextBridge, ipcRenderer } = require("electron");
 
+// Ladefehler (list*, getStats) werden bewusst durchgereicht: Der DataStore im
+// Renderer zeigt sie an. Ein leeres Ergebnis sähe wie „keine Daten“ aus.
 contextBridge.exposeInMainWorld("api", {
   getStats: async () => {
-    try {
-      const stats = await ipcRenderer.invoke("get-stats");
-      return stats;
-    } catch (e) {
-      return { applications: 0, contacts: 0, activities: 0 };
-    }
+    return await ipcRenderer.invoke("get-stats");
   },
   // [{ value, label }]; null, wenn der Main-Prozess nicht antwortet (der
   // Renderer nutzt dann seine eingebaute Liste).
@@ -39,26 +36,14 @@ contextBridge.exposeInMainWorld("api", {
     return await ipcRenderer.invoke("create-application", payload);
   },
   listApplications: async () => {
-    try {
-      return await ipcRenderer.invoke("list-applications");
-    } catch {
-      return [];
-    }
+    return await ipcRenderer.invoke("list-applications");
   },
   // [{ id, name, count }] (Review Punkt 11)
   listTags: async () => {
-    try {
-      return await ipcRenderer.invoke("list-tags");
-    } catch {
-      return [];
-    }
+    return await ipcRenderer.invoke("list-tags");
   },
   listContacts: async () => {
-    try {
-      return await ipcRenderer.invoke("list-contacts");
-    } catch {
-      return [];
-    }
+    return await ipcRenderer.invoke("list-contacts");
   },
   createContact: async (payload) => {
     return await ipcRenderer.invoke("create-contact", payload);
@@ -78,11 +63,7 @@ contextBridge.exposeInMainWorld("api", {
   },
   // Firmen mit Anschrift (Review Punkt 13)
   listCompanies: async () => {
-    try {
-      return await ipcRenderer.invoke("list-companies");
-    } catch {
-      return [];
-    }
+    return await ipcRenderer.invoke("list-companies");
   },
   createCompany: async (payload) => {
     return await ipcRenderer.invoke("create-company", payload);
@@ -94,11 +75,7 @@ contextBridge.exposeInMainWorld("api", {
     return await ipcRenderer.invoke("delete-company", id);
   },
   listActivities: async () => {
-    try {
-      return await ipcRenderer.invoke("list-activities");
-    } catch {
-      return [];
-    }
+    return await ipcRenderer.invoke("list-activities");
   },
   createActivity: async (payload) => {
     return await ipcRenderer.invoke("create-activity", payload);

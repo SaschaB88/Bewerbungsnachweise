@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
-import { dataReducer, initialDataState, needsLoad } from '../src/dataStore.mjs'
+import { dataReducer, initialDataState, needsLoad, dayKey } from '../src/dataStore.mjs'
 import { userMessage } from '../src/userMessage.mjs'
 
 // Store für Listen und Kennzahlen (Logik in src/dataStore.mjs).
@@ -48,6 +48,27 @@ export function DataProvider({ children }) {
       dispatch({ type: 'load/error', name, request, error: userMessage(err) })
     } finally {
       pendingRef.current.delete(name)
+    }
+  }, [])
+
+  // Erinnerungen, Monatsziel und Kennzahlen hängen vom heutigen Datum. Bleibt
+  // die App über Nacht offen, wären sie sonst von gestern. Neu laden, wenn das
+  // Fenster den Fokus bekommt und wenn der Tag wechselt (Prüfung jede Minute).
+  useEffect(() => {
+    const refresh = () => dispatch({ type: 'changed', kind: 'time' })
+    let today = dayKey()
+    const onFocus = () => { today = dayKey(); refresh() }
+    const onVisible = () => { if (document.visibilityState === 'visible') onFocus() }
+    const timer = setInterval(() => {
+      const now = dayKey()
+      if (now !== today) { today = now; refresh() }
+    }, 60 * 1000)
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
 

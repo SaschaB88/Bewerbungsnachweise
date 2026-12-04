@@ -75,7 +75,7 @@ test("Renderer: Formulare öffnen als Dialog statt unter der Tabelle", () => {
 
 test("Renderer: Esc schließt den Dialog, Tastenkürzel gelten app-weit", () => {
   const src = app();
-  assert.match(src, /if \(e\.key === 'Escape'\) \{\s*e\.preventDefault\(\)\s*e\.stopPropagation\(\)\s*onCloseRef\.current\(\)/);
+  assert.match(src, /if \(e\.key === 'Escape'\) \{\s*e\.preventDefault\(\)\s*e\.stopPropagation\(\)\s*if \(askDiscard\) keepEditing\(\)\s*else if \(dirty && role !== 'alertdialog'\) setAskDiscard\(true\)\s*else onCloseRef\.current\(\)/);
   assert.match(src, /trapTabKey\(e, ref\.current\)/);
   assert.match(src, /const action = shortcutFor\(e\)/);
   assert.match(src, /title="Strg\+N"/);

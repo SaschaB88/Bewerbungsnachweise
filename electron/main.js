@@ -19,6 +19,7 @@ const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
 const { collectReminders, groupReminders, dueForNotification, notificationContent, buildIcs, icsFileName } = require("../src/reminders");
 const { createBackup, backupFileName, writeBackupFile, readBackupFile, restoreBackup } = require("../src/backup");
 const { decodeCsvBuffer, buildImportPreview, importApplications, MAX_CSV_BYTES } = require("../src/csvImport");
+const { APP_ID } = require("../src/appId");
 const crypto = require("node:crypto");
 
 let dbHandle = null;
@@ -69,6 +70,25 @@ if (testUserData) {
   app.setPath("userData", path.resolve(testUserData));
 } else if (isDev) {
   app.setPath("userData", `${app.getPath("userData")}-dev`);
+}
+
+// Single-Instance-Lock (Review B1-1): Zwei Instanzen würden je ihren eigenen
+// Stand im Speicher halten und sich gegenseitig überschreiben. Der Lock gilt
+// pro userData-Ordner, daher erst nach dem setPath oben anfordern (so können
+// Dev-, Test- und installierte App weiterhin parallel laufen).
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+let mainWindowRef = null;
+
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const win = mainWindowRef;
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
 }
 
 function createWindow() {
@@ -165,6 +185,8 @@ app.on("web-contents-created", (_evt, contents) => {
 });
 
 app.whenReady().then(() => {
+  // Zweite Instanz: nichts initialisieren, die App beendet sich bereits.
+  if (!gotSingleInstanceLock) return;
   // Init DB under Electron userData
   try {
     const userDbPath = path.join(app.getPath("userData"), "apptracker.json");
@@ -173,12 +195,23 @@ app.whenReady().then(() => {
     // Beispieldaten nur in der Entwicklung; die ausgelieferte App startet leer.
     if (isDev) seedSampleData(dbHandle);
   } catch (err) {
-    // Log; app still works without DB for this MVP
+    // Ohne Datenbank gäbe es nur eine leere Oberfläche, die wie „keine Daten“
+    // aussieht, und Eingaben gingen verloren. Darum Fehler zeigen und beenden.
     console.error("DB init error:", err.message || err);
+    dialog.showErrorBox(
+      PRODUCT_NAME,
+      "Die Bewerbungsdaten konnten nicht geöffnet werden.\n\n" +
+        (err && err.message ? err.message : String(err)) +
+        "\n\nDie Datei wurde nicht verändert. Bitte die App neu starten; hilft das nicht, liegt in " +
+        app.getPath("userData") +
+        " ein Backup (apptracker.json.bak1)."
+    );
+    app.quit();
+    return;
   }
 
   ipcMain.handle("get-stats", async () => {
-    if (!dbHandle) return { applications: 0, contacts: 0, activities: 0 };
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     const stats = await getStats(dbHandle);
     return stats;
   });
@@ -196,7 +229,7 @@ app.whenReady().then(() => {
   ipcMain.handle("get-application-field-options", async () => getApplicationFieldOptions());
 
   ipcMain.handle("list-applications", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     const rows = await listApplications(dbHandle);
     // Hinweis "Keine Rückmeldung?" für Bewerbungen, die seit Wochen auf
     // eine Antwort warten.
@@ -204,7 +237,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("list-contacts", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return await listContacts(dbHandle);
   });
 
@@ -241,7 +274,7 @@ app.whenReady().then(() => {
 
   // Firmen (Review Punkt 13)
   ipcMain.handle("list-companies", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return listCompanies(dbHandle);
   });
 
@@ -263,7 +296,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("list-activities", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return await listActivities(dbHandle);
   });
 
@@ -312,7 +345,7 @@ app.whenReady().then(() => {
 
   // Verwendete Tags mit Anzahl (Review Punkt 11) für Filter und Vorschläge.
   ipcMain.handle("list-tags", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return listTags(dbHandle);
   });
 
@@ -372,7 +405,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("get-settings", async () => {
-    if (!dbHandle) return {};
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return getSettings(dbHandle);
   });
 
@@ -426,7 +459,7 @@ app.whenReady().then(() => {
 
   // Block "Als Nächstes" im Dashboard.
   ipcMain.handle("get-reminders", async () => {
-    if (!dbHandle) return groupReminders([]);
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return groupReminders(currentReminders());
   });
 
@@ -555,10 +588,12 @@ app.whenReady().then(() => {
 
   // Windows zeigt Benachrichtigungen nur mit gesetzter AppUserModelId an.
   if (process.platform === "win32") {
-    app.setAppUserModelId(isDev ? process.execPath : "com.example.bewerbungs-cockpit");
+    app.setAppUserModelId(isDev ? process.execPath : APP_ID);
   }
 
   const mainWindow = createWindow();
+  mainWindowRef = mainWindow;
+  mainWindow.on("closed", () => { if (mainWindowRef === mainWindow) mainWindowRef = null; });
   notifyDatabaseRecovery(mainWindow);
 
   // Erinnerungen nach dem Laden des Fensters und danach stündlich. Der Timer

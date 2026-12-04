@@ -38,7 +38,7 @@
     "react-dom": "^19.1.1"
   },
   "build": {
-    "appId": "com.example.bewerbungs-cockpit",
+    "appId": "de.saschab88.bewerbungs-cockpit",
     "productName": "Bewerbungs-Cockpit",
     "files": [
       "dist/**",
