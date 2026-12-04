@@ -45,5 +45,9 @@ jobs:
       - name: Build renderer
         run: npm run build:renderer
 
+      - name: Electron-Binary bereitstellen
+        # Erst hier laden, damit der Download nicht in das Start-Timeout der Tests fällt.
+        run: node node_modules/electron/install.js
+
       - name: E2E tests
         run: xvfb-run --auto-servernum npx playwright test
