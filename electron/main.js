@@ -199,13 +199,9 @@ app.whenReady().then(() => {
     console.error("DB init error:", err.message || err);
     dialog.showErrorBox(
       PRODUCT_NAME,
-      "Die Bewerbungsdaten konnten nicht geöffnet werden.
-
-" +
+      "Die Bewerbungsdaten konnten nicht geöffnet werden.\n\n" +
         (err && err.message ? err.message : String(err)) +
-        "
-
-Die Datei wurde nicht verändert. Bitte die App neu starten; hilft das nicht, liegt in " +
+        "\n\nDie Datei wurde nicht verändert. Bitte die App neu starten; hilft das nicht, liegt in " +
         app.getPath("userData") +
         " ein Backup (apptracker.json.bak1)."
     );
