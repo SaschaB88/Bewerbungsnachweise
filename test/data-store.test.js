@@ -138,3 +138,27 @@ test("Fokus: keine Workarounds pro Button, keine nativen Dialoge im Renderer", (
   // Zentral im Main-Prozess.
   assert.match(main, /win\.on\("focus", \(\) => \{\s*if \(!win\.webContents\.isDevToolsFocused\(\)\) win\.webContents\.focus\(\);/);
 });
+
+test("Store: Tageswechsel/Fokus markiert Erinnerungen, Monatsziel und Kennzahlen als veraltet", async () => {
+  const { dataReducer, needsLoad } = await load();
+  let s = await fresh();
+  s = loaded(s, "reminders", []);
+  s = loaded(s, "goal", { target: 5 });
+  s = loaded(s, "stats", {});
+  s = loaded(s, "contacts", []);
+  s = dataReducer(s, { type: "changed", kind: "time" });
+  for (const n of ["reminders", "goal", "stats"]) assert.strictEqual(needsLoad(s.resources[n]), true, n);
+  assert.strictEqual(needsLoad(s.resources.contacts), false, "Kontakte hängen nicht am Datum");
+});
+
+test("dayKey: lokaler Kalendertag, wechselt um Mitternacht", async () => {
+  const { dayKey } = await load();
+  assert.strictEqual(dayKey(new Date(2026, 11, 4, 23, 59)), "2026-12-04");
+  assert.strictEqual(dayKey(new Date(2026, 11, 5, 0, 1)), "2026-12-05");
+});
+
+test("DataProvider: reagiert auf Fokus und Tageswechsel", () => {
+  const src = read("renderer/DataStore.jsx");
+  assert.match(src, /addEventListener\('focus'/);
+  assert.match(src, /kind: 'time'/);
+});
