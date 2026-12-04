@@ -194,12 +194,27 @@ app.whenReady().then(() => {
     // Beispieldaten nur in der Entwicklung; die ausgelieferte App startet leer.
     if (isDev) seedSampleData(dbHandle);
   } catch (err) {
-    // Log; app still works without DB for this MVP
+    // Ohne Datenbank gäbe es nur eine leere Oberfläche, die wie „keine Daten“
+    // aussieht, und Eingaben gingen verloren. Darum Fehler zeigen und beenden.
     console.error("DB init error:", err.message || err);
+    dialog.showErrorBox(
+      PRODUCT_NAME,
+      "Die Bewerbungsdaten konnten nicht geöffnet werden.
+
+" +
+        (err && err.message ? err.message : String(err)) +
+        "
+
+Die Datei wurde nicht verändert. Bitte die App neu starten; hilft das nicht, liegt in " +
+        app.getPath("userData") +
+        " ein Backup (apptracker.json.bak1)."
+    );
+    app.quit();
+    return;
   }
 
   ipcMain.handle("get-stats", async () => {
-    if (!dbHandle) return { applications: 0, contacts: 0, activities: 0 };
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     const stats = await getStats(dbHandle);
     return stats;
   });
@@ -217,7 +232,7 @@ app.whenReady().then(() => {
   ipcMain.handle("get-application-field-options", async () => getApplicationFieldOptions());
 
   ipcMain.handle("list-applications", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     const rows = await listApplications(dbHandle);
     // Hinweis "Keine Rückmeldung?" für Bewerbungen, die seit Wochen auf
     // eine Antwort warten.
@@ -225,7 +240,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("list-contacts", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return await listContacts(dbHandle);
   });
 
@@ -262,7 +277,7 @@ app.whenReady().then(() => {
 
   // Firmen (Review Punkt 13)
   ipcMain.handle("list-companies", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return listCompanies(dbHandle);
   });
 
@@ -284,7 +299,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("list-activities", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return await listActivities(dbHandle);
   });
 
@@ -333,7 +348,7 @@ app.whenReady().then(() => {
 
   // Verwendete Tags mit Anzahl (Review Punkt 11) für Filter und Vorschläge.
   ipcMain.handle("list-tags", async () => {
-    if (!dbHandle) return [];
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return listTags(dbHandle);
   });
 
@@ -393,7 +408,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("get-settings", async () => {
-    if (!dbHandle) return {};
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return getSettings(dbHandle);
   });
 
@@ -447,7 +462,7 @@ app.whenReady().then(() => {
 
   // Block "Als Nächstes" im Dashboard.
   ipcMain.handle("get-reminders", async () => {
-    if (!dbHandle) return groupReminders([]);
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return groupReminders(currentReminders());
   });
 
