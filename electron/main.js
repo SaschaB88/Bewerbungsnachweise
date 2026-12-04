@@ -71,6 +71,25 @@ if (testUserData) {
   app.setPath("userData", `${app.getPath("userData")}-dev`);
 }
 
+// Single-Instance-Lock (Review B1-1): Zwei Instanzen würden je ihren eigenen
+// Stand im Speicher halten und sich gegenseitig überschreiben. Der Lock gilt
+// pro userData-Ordner, daher erst nach dem setPath oben anfordern (so können
+// Dev-, Test- und installierte App weiterhin parallel laufen).
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+let mainWindowRef = null;
+
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const win = mainWindowRef;
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -165,6 +184,8 @@ app.on("web-contents-created", (_evt, contents) => {
 });
 
 app.whenReady().then(() => {
+  // Zweite Instanz: nichts initialisieren, die App beendet sich bereits.
+  if (!gotSingleInstanceLock) return;
   // Init DB under Electron userData
   try {
     const userDbPath = path.join(app.getPath("userData"), "apptracker.json");
@@ -559,6 +580,8 @@ app.whenReady().then(() => {
   }
 
   const mainWindow = createWindow();
+  mainWindowRef = mainWindow;
+  mainWindow.on("closed", () => { if (mainWindowRef === mainWindow) mainWindowRef = null; });
   notifyDatabaseRecovery(mainWindow);
 
   // Erinnerungen nach dem Laden des Fensters und danach stündlich. Der Timer
