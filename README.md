@@ -78,7 +78,7 @@ Links in der Seitenleiste findest du sieben Bereiche.
 ### Dashboard
 Deine Startseite mit
 - **Kennzahlen:** offene Bewerbungen, diese Woche beworben, Antwortquote, Einladungsquote und durchschnittliche Tage bis zur Antwort.
-- **Als Nächstes:** alles, was überfällig ist, heute ansteht oder in den nächsten 7 Tagen fällig wird. Dazu kommt ein Hinweis **„Nachfassen?“** für Bewerbungen, die seit 14 Tagen ohne Rückmeldung und ohne Aktivität sind. Termine lassen sich hier direkt als `.ics` speichern.
+- **Als Nächstes:** alles, was überfällig ist, heute ansteht oder in den nächsten 7 Tagen fällig wird. Dazu kommt ein Hinweis **„Nachfassen?“** für Bewerbungen, die seit 14 Tagen ohne Rückmeldung und ohne Aktivität sind. Termine lassen sich hier direkt als `.ics` speichern. Nachfass-Erinnerungen und -Hinweise lassen sich abhaken (**Erledigt** legt die Aktivität „Nachfassen“ an und leert das Datum) oder mit **+3 Tage** / **+1 Woche** ab heute verschieben.
 - **Monatsziel** mit Fortschrittsbalken.
 - **Offen nach Status** und **Verlauf aller Bewerbungen** als Übersicht.
 
@@ -238,6 +238,7 @@ Der E2E-Rundgang startet die App jedes Mal mit einem frischen Datenordner im Tem
 - `src/statusWorkflow.js`: Status und erlaubte Übergänge; die Statusliste selbst steht in `src/statusOptions.json` (auch Ersatzliste im Renderer)
 - `src/httpUrl.mjs`: eine Prüfung für http(s)-Links in Renderer und Main-Prozess
 - `src/reminders.js`: Fristen, „Als Nächstes“, Desktop-Benachrichtigungen, `.ics`-Export
+- `src/reminderActions.js`: Erinnerungen abhaken und verschieben
 - `src/proofExport.js`: Nachweis als PDF (HTML für `printToPDF`) und CSV (Semikolon, UTF-8 mit BOM, Schutz vor CSV-Injection)
 - `src/dashboardStats.js`, `src/monthlyGoal.js`: Kennzahlen und Monatsziel
 - `src/applicationFilter.mjs`, `src/applicationTimeline.mjs`: Suche/Filter/Sortierung und Zeitstrahl

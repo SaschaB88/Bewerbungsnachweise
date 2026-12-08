@@ -101,6 +101,7 @@ p { color: var(--muted); margin: 0; }
 .next-up-kind { font-size: 12px; color: var(--muted); min-width: 150px; }
 .next-up-company { background: none; border: none; padding: 0; font: inherit; font-weight: 600; cursor: pointer; }
 .next-up-when { color: var(--muted); font-size: 13px; margin-left: auto; }
+.next-up-actions { display: inline-flex; gap: 4px; }
 .btn-small { padding: 4px 10px; font-size: 12px; }
 
 .panel-header { padding: 8px 6px 12px; }

@@ -144,6 +144,10 @@ contextBridge.exposeInMainWorld("api", {
   getReminders: async () => {
     return await ipcRenderer.invoke("get-reminders");
   },
+  // Erinnerung abhaken ("done") oder verschieben ("snooze3", "snooze7")
+  actOnReminder: async (payload) => {
+    return await ipcRenderer.invoke("act-on-reminder", payload);
+  },
   exportActivityIcs: async (activityId) => {
     return await ipcRenderer.invoke("export-activity-ics", activityId);
   },
