@@ -219,3 +219,91 @@ test("annotateNoResponseSuggestions ordnet Aktivitäten der richtigen Bewerbung 
   assert.strictEqual(apps[0].no_response_suggested, undefined, "Eingabe bleibt unverändert");
 });
 
+
+// ---- F2: Statuswechsel mit Datum ----
+
+const { parseStatusChangeDate } = require("../src/statusWorkflow");
+const { updateStatusHistoryEntry } = require("../src/db");
+const { computeDashboardStats } = require("../src/dashboardStats");
+
+test("parseStatusChangeDate: leer = jetzt, heute = jetzt, früher Tag = 12 Uhr, Zukunft und Unsinn werfen", () => {
+  const now = new Date(2026, 10, 20, 15, 30);
+  assert.strictEqual(parseStatusChangeDate("", now).valueOf(), now.valueOf());
+  assert.strictEqual(parseStatusChangeDate(undefined, now).valueOf(), now.valueOf());
+  assert.strictEqual(parseStatusChangeDate("2026-11-20", now).valueOf(), now.valueOf());
+  const earlier = parseStatusChangeDate("2026-11-15", now);
+  assert.deepStrictEqual([earlier.getFullYear(), earlier.getMonth(), earlier.getDate(), earlier.getHours()], [2026, 10, 15, 12]);
+  assert.throws(() => parseStatusChangeDate("2026-11-21", now), /Future date for 'status_changed_at'/);
+  assert.throws(() => parseStatusChangeDate("2026-02-30", now), /Invalid date for 'status_changed_at'/);
+  assert.throws(() => parseStatusChangeDate("gestern", now), /Invalid date/);
+  assert.throws(() => parseStatusChangeDate(5, now), /Invalid date/);
+});
+
+function dayOfIso(iso) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function localDay(daysAgo) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+test("updateApplication: status_changed_at datiert den Wechsel zurück, ohne Angabe gilt jetzt", t => {
+  const db = openDatabase({ path: path.join(makeTempDir(t), "apptracker.json") });
+  const { id } = createApplication(db, { company: "Acme", status: "applied", applied_at: localDay(20) });
+  const before = Date.now();
+  updateApplication(db, id, { status: "acknowledged" });
+  const history = () => getApplicationFull(db, id).application.status_history;
+  const entry = to => history().find(h => h.to === to);
+  assert.ok(new Date(entry("acknowledged").at).valueOf() >= before - 1000);
+
+  updateApplication(db, id, { status: "rejected", status_changed_at: localDay(5) });
+  assert.strictEqual(dayOfIso(entry("rejected").at), localDay(5));
+  // Ein Datum vor dem vorherigen Eintrag sortiert die Historie, der Status bleibt der gewählte.
+  updateApplication(db, id, { status: "interview", status_changed_at: localDay(15) });
+  const app = getApplicationFull(db, id).application;
+  assert.strictEqual(app.status, "interview");
+  assert.deepStrictEqual(app.status_history.map(h => h.to), ["interview", "rejected", "applied", "acknowledged"]);
+
+  // Ohne Statuswechsel wird das Datum ignoriert, ein falsches wirft.
+  assert.deepStrictEqual(updateApplication(db, id, { status: "interview", status_changed_at: localDay(1) }), { changes: 0 });
+  assert.throws(() => updateApplication(db, id, { status: "offer", status_changed_at: "2999-01-01" }), /Future date/);
+  assert.strictEqual(getApplicationFull(db, id).application.status, "interview");
+});
+
+test("updateStatusHistoryEntry korrigiert das Datum, sortiert neu und prüft Eingaben", t => {
+  const file = path.join(makeTempDir(t), "apptracker.json");
+  const db = openDatabase({ path: file });
+  const { id } = createApplication(db, { company: "Acme", status: "applied", applied_at: localDay(20) });
+  updateApplication(db, id, { status: "rejected" });
+  const find = () => getApplicationFull(db, id).application.status_history.findIndex(h => h.to === "rejected");
+  assert.deepStrictEqual(updateStatusHistoryEntry(db, id, find(), localDay(7)), { changes: 1 });
+  const history = getApplicationFull(db, id).application.status_history;
+  assert.strictEqual(dayOfIso(history[find()].at), localDay(7));
+  // Gespeichert
+  const saved = JSON.parse(fs.readFileSync(file, "utf8")).applications.find(a => a.id === id);
+  assert.strictEqual(dayOfIso(saved.status_history.find(h => h.to === "rejected").at), localDay(7));
+  // Gleiches Datum: nichts zu tun
+  assert.deepStrictEqual(updateStatusHistoryEntry(db, id, find(), localDay(7)), { changes: 0 });
+  assert.throws(() => updateStatusHistoryEntry(db, id, 5, localDay(7)), /Status history entry not found/);
+  assert.throws(() => updateStatusHistoryEntry(db, id, -1, localDay(7)), /Status history entry not found/);
+  assert.throws(() => updateStatusHistoryEntry(db, id, 0, ""), /required/);
+  assert.throws(() => updateStatusHistoryEntry(db, id, 0, "2999-01-01"), /Future date/);
+  assert.throws(() => updateStatusHistoryEntry(db, 999, 0, localDay(1)), /Application not found/);
+  // Ein früherer Wechsel als der Eintrag davor sortiert um, Status bleibt.
+  updateStatusHistoryEntry(db, id, find(), localDay(19));
+  assert.strictEqual(getApplicationFull(db, id).application.status, "rejected");
+});
+
+test("Rückdatierte Absage und korrigierte Historie ändern „Ø Tage bis Antwort“", t => {
+  const db = openDatabase({ path: path.join(makeTempDir(t), "apptracker.json") });
+  const { id } = createApplication(db, { company: "Acme", status: "applied", applied_at: localDay(20) });
+  updateApplication(db, id, { status: "rejected", status_changed_at: localDay(12) });
+  assert.strictEqual(computeDashboardStats(listApplications(db)).avgDaysToResponse, 8);
+  // Die Absage liegt vor dem Erfassungseintrag und steht damit an Index 0.
+  const idx = getApplicationFull(db, id).application.status_history.findIndex(h => h.to === "rejected");
+  updateStatusHistoryEntry(db, id, idx, localDay(15));
+  assert.strictEqual(computeDashboardStats(listApplications(db)).avgDaysToResponse, 5);
+});

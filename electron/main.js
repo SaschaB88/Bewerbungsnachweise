@@ -12,7 +12,7 @@ const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { computeDashboardStats, dashboardStatsView } = require("../src/dashboardStats");
 const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, getApplicationDeleteImpact, updateApplication, listContacts, createContact, updateContact, deleteContact, linkContactToApplication, unlinkContactFromApplication, listCompanies, createCompany, updateCompany, deleteCompany, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getActivityTypeOptions, getApplicationFieldOptions, getSettings, updateSettings, getDocumentKinds, updateDocument } = require("../src/db");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, getApplicationDeleteImpact, updateApplication, updateStatusHistoryEntry, listContacts, createContact, updateContact, deleteContact, linkContactToApplication, unlinkContactFromApplication, listCompanies, createCompany, updateCompany, deleteCompany, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getActivityTypeOptions, getApplicationFieldOptions, getSettings, updateSettings, getDocumentKinds, updateDocument } = require("../src/db");
 const { documentsRoot, ALLOWED_EXTENSIONS } = require("../src/documentStore");
 const { attachDocuments, documentFilePath, removeDocument, removeApplication, withFileStatus } = require("../src/documentService");
 const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
@@ -342,6 +342,13 @@ app.whenReady().then(() => {
     const { id, ...patch } = payload;
     const res = await updateApplication(dbHandle, id, patch);
     return res;
+  });
+
+  // Datum eines Statushistorie-Eintrags korrigieren (F2).
+  ipcMain.handle("update-status-history-entry", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    if (!payload || typeof payload.id === 'undefined') throw new Error("Missing id");
+    return await updateStatusHistoryEntry(dbHandle, payload.id, payload.index, payload.at);
   });
 
   // Verwendete Tags mit Anzahl (Review Punkt 11) für Filter und Vorschläge.

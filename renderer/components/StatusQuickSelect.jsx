@@ -4,8 +4,10 @@ import { useDataActions } from '../DataStore.jsx'
 import { todayDayString } from '../lib/format.js'
 
 // Schnelländerung des Status direkt in der Tabelle (Review Punkt 8).
-// Verlässt eine Bewerbung "Geplant" ohne Bewerbungsdatum, wird wie im
-// Formular der heutige Tag eingetragen.
+// Nach der Auswahl fragt eine Zeile das Datum des Wechsels ab (F2, Standard
+// heute), damit z. B. eine Absage von vor fünf Tagen richtig in Zeitstrahl und
+// "Ø Tage bis Antwort" landet. Verlässt eine Bewerbung "Geplant" ohne
+// Bewerbungsdatum, wird dieses Datum auch als Bewerbungsdatum eingetragen.
 // disabled: während die Bewerbung im Formular bearbeitet wird, damit Tabelle
 // und Formular den Status nicht gegeneinander ändern.
 export default function StatusQuickSelect({ app, options, disabled = false }) {
@@ -15,18 +17,29 @@ export default function StatusQuickSelect({ app, options, disabled = false }) {
   // Gewählter Status, bis die Tabelle neu geladen ist. Ohne das springt die
   // Auswahl während des Speicherns sichtbar auf den alten Wert zurück.
   const [pending, setPending] = useState(null)
-  const shown = pending || app.status
+  // Gewählter, noch nicht bestätigter Wechsel: { status, date }.
+  const [draft, setDraft] = useState(null)
+  const shown = draft ? draft.status : pending || app.status
 
   useEffect(() => { setPending(null) }, [app.status])
 
-  async function change(next) {
-    if (!next || next === shown) return
+  function choose(next) {
+    if (!next || next === (pending || app.status)) return
+    setError(null)
+    setDraft({ status: next, date: todayDayString() })
+  }
+
+  async function applyChange(e) {
+    e.preventDefault()
+    if (!draft || !draft.date) return
+    const { status: next, date } = draft
+    setDraft(null)
     setPending(next)
     setSaving(true)
     setError(null)
     try {
-      const payload = { id: app.id, status: next }
-      if (app.status === 'planned' && next !== 'planned' && !app.applied_at) payload.applied_at = todayDayString()
+      const payload = { id: app.id, status: next, status_changed_at: date }
+      if (app.status === 'planned' && next !== 'planned' && !app.applied_at) payload.applied_at = date
       await window.api.updateApplication(payload)
       changed('application')
     } catch (err) {
@@ -46,18 +59,37 @@ export default function StatusQuickSelect({ app, options, disabled = false }) {
         title={disabled ? 'Status im Formular unten ändern' : `Status: ${label}`}
         value={shown}
         disabled={saving || disabled}
-        onChange={e => change(e.target.value)}
+        onChange={e => choose(e.target.value)}
       >
         {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      {app.no_response_suggested && (
+      {!draft && app.no_response_suggested && (
         <button
           type="button"
           className="btn btn-hint"
           disabled={saving}
           title="Seit mehreren Wochen keine Antwort und keine Aktivität"
-          onClick={() => change('no_response')}
+          onClick={() => choose('no_response')}
         >Keine Rückmeldung?</button>
+      )}
+      {draft && (
+        <form className="status-date-form" onSubmit={applyChange}>
+          <div className="status-date-field">
+            <span>Wechsel am</span>
+            <input
+              type="date"
+              value={draft.date}
+              max={todayDayString()}
+              required
+              aria-label={`Datum des Statuswechsels für ${app.company}`}
+              onChange={e => setDraft(d => ({ ...d, date: e.target.value }))}
+            />
+          </div>
+          <span className="status-date-actions">
+            <button type="submit" className="btn btn-primary btn-small">Übernehmen</button>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setDraft(null)}>Abbrechen</button>
+          </span>
+        </form>
       )}
       {error && <div className="form-error">{error}</div>}
     </div>

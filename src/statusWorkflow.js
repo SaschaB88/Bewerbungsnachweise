@@ -82,6 +82,38 @@ function statusChange(from, to, at = new Date()) {
   return { from: from || null, to, at: at.toISOString() };
 }
 
+// Zeitpunkt eines Statuswechsels aus der Eingabe (F2). Leer = jetzt.
+// "JJJJ-MM-TT": heute gilt als jetzt, ein früherer Tag als 12:00 Uhr
+// Ortszeit (bleibt in jeder Zeitzone am selben Kalendertag). Auch ein
+// ISO-Zeitstempel wird akzeptiert. Ungültige Werte und Zeitpunkte in der
+// Zukunft werfen; name steht in der Fehlermeldung.
+function parseStatusChangeDate(value, now = new Date(), name = "status_changed_at") {
+  if (value === null || value === undefined || value === "") return new Date(now.valueOf());
+  if (typeof value !== "string") throw new Error(`Invalid date for '${name}'`);
+  const raw = value.trim();
+  if (!raw) return new Date(now.valueOf());
+  let at;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (m) {
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const local = new Date(y, mo - 1, d, 12, 0, 0, 0);
+    if (local.getFullYear() !== y || local.getMonth() !== mo - 1 || local.getDate() !== d) {
+      throw new Error(`Invalid date for '${name}'`);
+    }
+    const sameDay = y === now.getFullYear() && mo - 1 === now.getMonth() && d === now.getDate();
+    at = sameDay ? new Date(now.valueOf()) : local;
+  } else if (/^\d{4}-\d{2}-\d{2}T/.test(raw) && !Number.isNaN(new Date(raw).valueOf())) {
+    at = new Date(raw);
+  } else {
+    throw new Error(`Invalid date for '${name}'`);
+  }
+  // Kleine Toleranz für Uhrabweichungen zwischen Fenster und Main-Prozess.
+  if (at.valueOf() > now.valueOf() + 60 * 1000) throw new Error(`Future date for '${name}'`);
+  return at;
+}
+
 // Zeitpunkt, seit dem die Bewerbung im aktuellen Status ist: letzter
 // Statuswechsel, sonst Bewerbungsdatum, sonst Erfassungsdatum.
 function statusSince(app) {
@@ -137,6 +169,7 @@ module.exports = {
   getStatusOptions,
   normalizeStatusHistory,
   statusChange,
+  parseStatusChangeDate,
   statusSince,
   suggestsNoResponse,
   annotateNoResponseSuggestions,

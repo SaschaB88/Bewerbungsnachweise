@@ -211,3 +211,18 @@ test("Zeitstrahl zeigt Aktivitätsart und Ergebnis, Ort/Link, Teilnehmer", async
   assert.strictEqual(entry.title, "Vorstellungsgespräch");
   assert.match(entry.detail, /^Ergebnis: Zweite Runde/);
 });
+test("buildTimeline: Statuseinträge tragen ihren Index in der Historie (F2)", async () => {
+  const { buildTimeline } = await load();
+  const entries = buildTimeline({
+    application: {
+      id: 1, created_at: "2026-11-01T10:00:00.000Z", status: "rejected",
+      status_history: [
+        { from: null, to: "applied", at: "2026-11-01T10:00:00.000Z" },
+        { from: "applied", to: "rejected", at: "2026-11-10T12:00:00.000Z" },
+      ],
+    },
+    activities: [],
+  });
+  const status = entries.filter(e => e.kind === "status");
+  assert.deepStrictEqual(status.map(e => e.historyIndex).sort(), [0, 1]);
+});

@@ -54,6 +54,7 @@ export const FIELD_LABELS = Object.freeze({
   linkedin: 'LinkedIn',
   originalName: 'Dateiname',
   monthly_goal: 'Monatsziel',
+  status_changed_at: 'Datum des Statuswechsels',
 })
 
 function field(name) {
@@ -65,6 +66,7 @@ const RULES = [
   [/^'([^']+)' is required$/, (_, n) => `${field(n)} ist erforderlich.`],
   [/^'([^']+)' cannot be empty$/, (_, n) => `${field(n)} darf nicht leer sein.`],
   [/^'([^']+)' is too long(?: \(max\. (\d+) characters\))?$/, (_, n, max) => `${field(n)} ist zu lang${max ? ` (höchstens ${max} Zeichen)` : ''}.`],
+  [/^Future date for '([^']+)'$/, (_, n) => `${field(n)}: Das Datum darf nicht in der Zukunft liegen.`],
   [/^Invalid date for '([^']+)'.*$/, (_, n) => `${field(n)}: Bitte ein gültiges Datum angeben.`],
   [/^Invalid date$/, () => 'Bitte ein gültiges Datum angeben.'],
   [/^Invalid value for '([^']+)'.*$/, (_, n) => `${field(n)}: ungültiger Wert.`],
@@ -76,6 +78,7 @@ const RULES = [
   [/^(Website|LinkedIn) must be a valid http\(s\) URL$/, (_, n) => `${n} muss eine gültige http(s)-URL sein.`],
   [/^Invalid tags$/, () => 'Die Tags sind ungültig.'],
   [/^Invalid (?:id|applicationId|application_ids)$|^Missing id$/, () => 'Ungültige Auswahl. Bitte die Seite neu laden.'],
+  [/^Status history entry not found$/, () => 'Der Eintrag der Statushistorie wurde nicht gefunden.'],
   [/^Application not found$/, () => 'Die Bewerbung wurde nicht gefunden.'],
   [/^Company not found$/, () => 'Die Firma wurde nicht gefunden.'],
   [/^Contact not found$/, () => 'Der Kontakt wurde nicht gefunden.'],

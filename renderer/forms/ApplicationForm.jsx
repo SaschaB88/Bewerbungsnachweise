@@ -6,6 +6,7 @@ import { useApplicationFieldOptions, useStatusOptions } from '../hooks/options.j
 import CompanyDatalist from '../components/CompanyDatalist.jsx'
 import ApplicationExtraFields from './ApplicationExtraFields.jsx'
 import TagField from './TagField.jsx'
+import { todayDayString } from '../lib/format.js'
 import { applicationFormValues, applicationPayload, applyApplicationFormChange } from './applicationFormState.js'
 
 // Ein Formular zum Anlegen (ohne item) und Bearbeiten (mit item) einer
@@ -77,6 +78,12 @@ export default function ApplicationForm({ item = null, onSaved, onCancel, tagOpt
             {statusOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
+        {isEdit && form.status !== item.status && (
+          <div className="form-row">
+            <label htmlFor={fid('status_changed_at')}>Statuswechsel am:</label>
+            <input id={fid('status_changed_at')} type="date" name="status_changed_at" value={form.status_changed_at} max={todayDayString()} onChange={onChange} />
+          </div>
+        )}
         <div className="form-row">
           <label htmlFor={fid('url')}>URL:</label>
           <input id={fid('url')} type="url" placeholder="https://..." name="url" value={form.url} onChange={onChange} pattern="https?://.*" title="Gültige URL beginnend mit http:// oder https://" />

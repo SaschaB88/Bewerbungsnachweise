@@ -51,6 +51,8 @@ export function applicationFormValues(item = null) {
     company: item?.company || '',
     role: item?.role || '',
     status: item?.status || 'planned',
+    // Nur beim Bearbeiten und geändertem Status relevant (F2).
+    status_changed_at: todayDayString(),
     url: item?.url || '',
     notes: item?.notes || '',
     tags: item ? formatTagInput(item.tags) : '',
@@ -82,7 +84,9 @@ export function applicationPayload(form, item = null) {
     // Status nur senden, wenn er im Formular geändert wurde. Sonst würde
     // ein zwischendurch in der Tabelle gesetzter Status (Schnellauswahl)
     // mit dem alten Wert überschrieben.
-    ...(form.status !== item.status ? { status: form.status } : {}),
+    ...(form.status !== item.status
+      ? { status: form.status, ...(form.status_changed_at ? { status_changed_at: form.status_changed_at } : {}) }
+      : {}),
     // Leere Strings statt undefined, damit geleerte Felder auch gespeichert werden.
     url: form.url,
     notes: form.notes,

@@ -95,6 +95,10 @@ contextBridge.exposeInMainWorld("api", {
   updateApplication: async (payload) => {
     return await ipcRenderer.invoke("update-application", payload);
   },
+  // Datum eines Statushistorie-Eintrags korrigieren: { id, index, at }.
+  updateStatusHistoryEntry: async (payload) => {
+    return await ipcRenderer.invoke("update-status-history-entry", payload);
+  },
   getApplicationFull: async (id) => {
     return await ipcRenderer.invoke("get-application-full", id);
   },
