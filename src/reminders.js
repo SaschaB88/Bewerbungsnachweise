@@ -165,6 +165,8 @@ function collectReminders(applications, activities = [], now = new Date()) {
     if (Number.isNaN(at.valueOf())) continue;
     const app = appsById.get(activity.application_id);
     if (!app || app.archived) continue;
+    // Ein bereits erfolgtes Nachfassen (z. B. über "Erledigt") ist kein Termin.
+    if (activity.type === "follow_up" && at.valueOf() <= now.valueOf()) continue;
     const day = localDayString(at);
     const days = daysUntil(day, now);
     if (days < 0) continue;

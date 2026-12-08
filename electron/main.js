@@ -17,6 +17,7 @@ const { documentsRoot, ALLOWED_EXTENSIONS } = require("../src/documentStore");
 const { attachDocuments, documentFilePath, removeDocument, removeApplication, withFileStatus } = require("../src/documentService");
 const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
 const { collectReminders, groupReminders, dueForNotification, notificationContent, buildIcs, icsFileName } = require("../src/reminders");
+const { applyReminderAction } = require("../src/reminderActions");
 const { createBackup, backupFileName, writeBackupFile, readBackupFile, restoreBackup } = require("../src/backup");
 const { decodeCsvBuffer, buildImportPreview, importApplications, MAX_CSV_BYTES } = require("../src/csvImport");
 const { APP_ID } = require("../src/appId");
@@ -461,6 +462,13 @@ app.whenReady().then(() => {
   ipcMain.handle("get-reminders", async () => {
     if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
     return groupReminders(currentReminders());
+  });
+
+  // Erinnerung abhaken oder verschieben (Review 2, F1).
+  ipcMain.handle("act-on-reminder", async (_evt, payload) => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    const { applicationId, action } = payload || {};
+    return applyReminderAction(dbHandle, applicationId, action);
   });
 
   // Termin (Aktivität mit Datum) als .ics-Datei speichern, z. B. für ein
