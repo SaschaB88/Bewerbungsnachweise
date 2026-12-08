@@ -242,7 +242,7 @@ test("Kontakte sind n:m mit Bewerbungen verknüpft", () => {
 
   // Löschen einer Bewerbung lässt den Kontakt bestehen, Löschen des Kontakts entfernt die Verknüpfungen.
   linkContactToApplication(db, id, a1.id);
-  assert.deepStrictEqual(getApplicationDeleteImpact(db, b1.id), { contacts: 1, activities: 0, documents: 0 });
+  assert.deepStrictEqual(getApplicationDeleteImpact(db, b1.id), { contacts: 1, activities: 0, documents: 0, proofs: 0 });
   deleteApplication(db, b1.id);
   assert.deepStrictEqual(listContacts(db).find(c => c.id === id).application_ids, [a1.id]);
   deleteContact(db, id);

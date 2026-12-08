@@ -123,6 +123,7 @@ Gut zu wissen:
 - Maßgeblich ist das Datum „Beworben am“.
 - Bewerbungen mit dem Status „Geplant“ erscheinen nicht, denn sie sind noch keine Eigenbemühung.
 - Archivierte Bewerbungen erscheinen trotzdem, damit der Nachweis vollständig ist.
+- Jeder Export wird unter **Bisher erstellte Nachweise** festgehalten (Zeitraum, Datum, Format, Anzahl, enthaltene Bewerbungen). Eingereichte Bewerbungen tragen das Kennzeichen „Im Nachweis vom …“. Wer eine solche Bewerbung löscht oder ihr Bewerbungsdatum ändert, bekommt eine Warnung, und das Dashboard weist auf Monate hin, für die noch kein Nachweis erstellt wurde.
 - Hast du die Bewerbung über einen **Vermittlungsvorschlag** der Agentur oder des Jobcenters bekommen, setze in der Bewerbung den Haken dafür und trage die VV-Nummer und die Rückmeldefrist ein. Die App erinnert dich dann an die Frist.
 
 ---

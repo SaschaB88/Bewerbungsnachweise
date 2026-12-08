@@ -144,6 +144,13 @@ contextBridge.exposeInMainWorld("api", {
   exportProof: async (payload) => {
     return await ipcRenderer.invoke("export-proof", payload);
   },
+  // Nachweis-Historie (Review 2, F3)
+  listProofSubmissions: async () => {
+    return await ipcRenderer.invoke("list-proof-submissions");
+  },
+  getProofStatus: async () => {
+    return await ipcRenderer.invoke("get-proof-status");
+  },
   // Als Nächstes (Review Punkt 9): { groups, counts, total }
   getReminders: async () => {
     return await ipcRenderer.invoke("get-reminders");

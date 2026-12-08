@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { userMessage } from '../../src/userMessage.mjs'
+import { formatDay } from '../../src/dateFormat.mjs'
+import { useDataActions, useResource } from '../DataStore.jsx'
 
 // Nachweis-Export (Review Punkt 6).
 // Vorschau, PDF und CSV kommen alle aus src/proofExport.js im Main-Prozess,
@@ -36,6 +38,8 @@ export default function ProofPage() {
   const [exportNotice, setExportNotice] = useState(null)
   const [exportError, setExportError] = useState(null)
   const [busy, setBusy] = useState(null) // 'pdf' | 'csv' | null
+  const { changed } = useDataActions()
+  const history = useResource('proofs').data || []
 
   useEffect(() => {
     let alive = true
@@ -76,6 +80,11 @@ export default function ProofPage() {
       const res = await window.api.exportProof({ ...period, format })
       if (res?.ok) {
         setExportNotice(`${res.count} ${res.count === 1 ? 'Bewerbung' : 'Bewerbungen'} gespeichert unter ${res.path}`)
+        if (res.recorded === false) {
+          setExportError('Die Datei wurde gespeichert, der Export konnte aber nicht in der Nachweis-Historie festgehalten werden.')
+        }
+        changed('proof')
+        setReloadKey(k => k + 1)
       } else if (res?.reason === 'empty') {
         setExportError('Im gewählten Zeitraum gibt es keine Bewerbungen.')
       }
@@ -155,6 +164,40 @@ export default function ProofPage() {
         </div>
         {exportNotice && <p className="notice">{exportNotice}</p>}
         {exportError && <p className="form-error">{exportError}</p>}
+        {report?.previous && (
+          <p className="notice notice-warning">
+            Für diesen Zeitraum wurde am {formatDay(report.previous.day)} schon ein Nachweis ({report.previous.format_label}, {report.previous.count} {report.previous.count === 1 ? 'Bewerbung' : 'Bewerbungen'}) erstellt.
+            {report.previous.added || report.previous.removed
+              ? ` Seitdem: ${report.previous.added} neu, ${report.previous.removed} nicht mehr enthalten. Ein neuer Export weicht deshalb vom Stand beim Amt ab.`
+              : ' Der aktuelle Stand enthält dieselben Bewerbungen.'}
+          </p>
+        )}
+      </div>
+
+      <div className="panel" style={{ marginTop: 16 }}>
+        <div className="panel-header">
+          <h2 className="panel-title">Bisher erstellte Nachweise</h2>
+          <p className="panel-subtitle">Jeder Export wird festgehalten, damit klar bleibt, was beim Amt eingereicht wurde.</p>
+        </div>
+        {history.length === 0 ? (
+          <p>Noch kein Nachweis erstellt.</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr><th>Erstellt am</th><th>Zeitraum</th><th>Format</th><th>Bewerbungen</th></tr>
+            </thead>
+            <tbody>
+              {history.map(h => (
+                <tr key={h.id}>
+                  <td>{formatDay(h.day)}</td>
+                  <td>{h.period_label}</td>
+                  <td>{h.format_label}</td>
+                  <td>{h.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {report && (

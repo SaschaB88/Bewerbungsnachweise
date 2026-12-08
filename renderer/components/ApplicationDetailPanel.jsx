@@ -333,6 +333,11 @@ export default function ApplicationDetailPanel({ applicationId, onClose }) {
               <h3 className="detail-section-title">Nachweis und Details</h3>
               <div className="detail-grid">
                 <DetailField label="Beworben am">{a.applied_at ? <DateText value={a.applied_at} /> : null}</DetailField>
+                <DetailField label="Im Nachweis enthalten">
+                  {a.proof_submissions?.length ? a.proof_submissions.map(p => (
+                    <div key={p.id}>vom {formatDay(p.day)} ({p.format_label}, Zeitraum {p.period_label})</div>
+                  )) : null}
+                </DetailField>
                 <DetailField label="Art der Bewerbung">{label(fieldOptions.channels, a.channel)}</DetailField>
                 <DetailField label="Fundstelle">{a.source}</DetailField>
                 <DetailField label="Kennziffer">{a.reference_number}</DetailField>

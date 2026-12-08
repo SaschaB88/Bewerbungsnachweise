@@ -11,8 +11,9 @@ const { safeExternalUrl, safeContactLink } = require("../src/htmlSafety");
 const { describeApplicationDeleteImpact } = require("../src/deleteImpact");
 const { computeMonthlyGoal, monthlyGoalText } = require("../src/monthlyGoal");
 const { computeDashboardStats, dashboardStatsView } = require("../src/dashboardStats");
+const { proofMonthStatus, compareWithLastSubmission } = require("../src/proofHistory");
 const { buildProofReport, renderProofCsv, renderProofHtml, proofFileName, PDF_FOOTER_TEMPLATE } = require("../src/proofExport");
-const { openDatabase, getStats, seedSampleData, createApplication, listApplications, getApplicationDeleteImpact, updateApplication, updateStatusHistoryEntry, listContacts, createContact, updateContact, deleteContact, linkContactToApplication, unlinkContactFromApplication, listCompanies, createCompany, updateCompany, deleteCompany, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getActivityTypeOptions, getApplicationFieldOptions, getSettings, updateSettings, getDocumentKinds, updateDocument } = require("../src/db");
+const { openDatabase, getStats, seedSampleData, createApplication, listApplications, getApplicationDeleteImpact, recordProofSubmission, listProofSubmissions, updateApplication, updateStatusHistoryEntry, listContacts, createContact, updateContact, deleteContact, linkContactToApplication, unlinkContactFromApplication, listCompanies, createCompany, updateCompany, deleteCompany, listActivities, createActivity, updateActivity, deleteActivity, getApplicationFull, listTags, getStatusOptions, getActivityTypeOptions, getApplicationFieldOptions, getSettings, updateSettings, getDocumentKinds, updateDocument } = require("../src/db");
 const { documentsRoot, ALLOWED_EXTENSIONS } = require("../src/documentStore");
 const { attachDocuments, documentFilePath, removeDocument, removeApplication, withFileStatus } = require("../src/documentService");
 const { annotateNoResponseSuggestions } = require("../src/statusWorkflow");
@@ -437,7 +438,26 @@ app.whenReady().then(() => {
   // Vorschau für die Nachweis-Seite: dieselben Zeilen wie im Export.
   ipcMain.handle("get-proof-preview", async (_evt, period) => {
     if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
-    return buildProofReport(listApplications(dbHandle), period, getSettings(dbHandle));
+    const report = buildProofReport(listApplications(dbHandle), period, getSettings(dbHandle));
+    // Gab es für genau diesen Zeitraum schon einen Nachweis? Dann zeigt die
+    // Seite, was sich seither geändert hat.
+    const previous = compareWithLastSubmission(
+      listProofSubmissions(dbHandle),
+      report.period,
+      report.applications.map(a => a.id),
+    );
+    return { ...report, previous };
+  });
+
+  // Bisherige Nachweise (F3) und Monate, für die noch einer fehlt.
+  ipcMain.handle("list-proof-submissions", async () => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return listProofSubmissions(dbHandle).map(({ application_ids, entries, ...rest }) => rest);
+  });
+
+  ipcMain.handle("get-proof-status", async () => {
+    if (!dbHandle) throw new Error("Datenbank nicht initialisiert");
+    return proofMonthStatus(listApplications(dbHandle), listProofSubmissions(dbHandle));
   });
 
   ipcMain.handle("export-proof", async (evt, payload) => {
@@ -461,7 +481,17 @@ app.whenReady().then(() => {
     } else {
       fs.writeFileSync(filePath, await renderPdf(renderProofHtml(report)));
     }
-    return { ok: true, path: filePath, count: report.rows.length };
+    // Export festhalten (F3). Scheitert das Speichern der Historie, ist die
+    // Datei trotzdem geschrieben: der Export gilt als gelungen, die Seite
+    // weist auf die fehlende Historie hin.
+    let recorded = true;
+    try {
+      recordProofSubmission(dbHandle, { period: report.period, format, applications: report.applications });
+    } catch (err) {
+      recorded = false;
+      console.error("Nachweis-Historie konnte nicht gespeichert werden:", err);
+    }
+    return { ok: true, path: filePath, count: report.rows.length, recorded };
   });
 
 
