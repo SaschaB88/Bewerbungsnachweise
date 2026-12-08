@@ -6,7 +6,7 @@ import { trapTabKey } from '../../src/focusTrap.mjs'
 import { useDataActions, useDetailVersion } from '../DataStore.jsx'
 import { useOpenDetail, useToast } from '../appContext.js'
 import { useApplicationFieldOptions, useStatusOptions } from '../hooks/options.js'
-import { formatAddress } from '../lib/format.js'
+import { formatAddress, todayDayString } from '../lib/format.js'
 import { restoreFocus } from './Modal.jsx'
 import DateText from './DateText.jsx'
 import StatusQuickSelect from './StatusQuickSelect.jsx'
@@ -44,7 +44,43 @@ const TIMELINE_KIND_LABELS = {
   closed: 'Abschluss',
 }
 
-function Timeline({ entries }) {
+// Tag (JJJJ-MM-TT, Ortszeit) eines ISO-Zeitpunkts.
+function dayOf(iso) {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// Datum eines Statuswechsels korrigieren (F2).
+function StatusDateEditor({ entry, onSave }) {
+  const [editing, setEditing] = useState(false)
+  const [day, setDay] = useState('')
+  const [saving, setSaving] = useState(false)
+  if (!editing) {
+    return (
+      <div className="timeline-edit">
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => { setDay(dayOf(entry.at)); setEditing(true) }}>Datum ändern</button>
+      </div>
+    )
+  }
+  async function submit(e) {
+    e.preventDefault()
+    if (!day) return
+    if (day === dayOf(entry.at)) { setEditing(false); return }
+    setSaving(true)
+    const ok = await onSave(entry.historyIndex, day)
+    setSaving(false)
+    if (ok) setEditing(false)
+  }
+  return (
+    <form className="timeline-edit" onSubmit={submit}>
+      <input type="date" value={day} max={todayDayString()} required aria-label="Datum des Statuswechsels" onChange={e => setDay(e.target.value)} />
+      <button type="submit" className="btn btn-primary btn-small" disabled={saving}>Speichern</button>
+      <button type="button" className="btn btn-ghost btn-small" disabled={saving} onClick={() => setEditing(false)}>Abbrechen</button>
+    </form>
+  )
+}
+
+function Timeline({ entries, onEditStatusDate }) {
   if (!entries.length) return <p className="panel-subtitle">Noch keine Einträge.</p>
   return (
     <ol className="timeline">
@@ -60,6 +96,7 @@ function Timeline({ entries }) {
               {TIMELINE_KIND_LABELS[e.kind]} · {formatTimelineDate(e.at)}{e.undated ? ' (erfasst, ohne Datum)' : ''}
             </div>
             {e.detail && <div className="timeline-detail prewrap">{e.detail}</div>}
+            {e.kind === 'status' && Number.isInteger(e.historyIndex) && <StatusDateEditor entry={e} onSave={onEditStatusDate} />}
           </div>
         </li>
       ))}
@@ -130,6 +167,19 @@ export default function ApplicationDetailPanel({ applicationId, onClose }) {
   // Eigene (abweichende) Anschrift der Bewerbung, sonst die der Firma.
   const ownAddress = formatAddress(a, 'employer_')
   const address = ownAddress.length ? ownAddress : formatAddress(company)
+
+  // Korrigiert das Datum eines Statuswechsels; true bei Erfolg.
+  async function editStatusDate(index, day) {
+    try {
+      await window.api.updateStatusHistoryEntry({ id: a.id, index, at: day })
+      changed('application')
+      showToast('Datum des Statuswechsels geändert')
+      return true
+    } catch (err) {
+      setError(userMessage(err))
+      return false
+    }
+  }
 
   async function unlinkContact(contact) {
     try {
@@ -208,7 +258,7 @@ export default function ApplicationDetailPanel({ applicationId, onClose }) {
 
             <section className="detail-section">
               <h3 className="detail-section-title">Zeitstrahl</h3>
-              <Timeline entries={timeline} />
+              <Timeline entries={timeline} onEditStatusDate={editStatusDate} />
             </section>
 
             <section className="detail-section">

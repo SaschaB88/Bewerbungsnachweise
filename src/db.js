@@ -15,6 +15,7 @@ const {
   toStatusKey,
   normalizeStatusHistory,
   statusChange,
+  parseStatusChangeDate,
   getStatusOptions,
 } = require("./statusWorkflow");
 const {
@@ -1161,8 +1162,12 @@ function updateApplication(db, id, patch = {}) {
   if (Object.prototype.hasOwnProperty.call(patch, "status")) {
     const status = parseStatus(patch.status);
     if (status !== app.status) {
+      // Optional: Datum des Wechsels (Standard jetzt), z. B. wenn die Absage
+      // schon vor Tagen per Post kam. Ohne Statuswechsel wird es ignoriert.
+      const at = parseStatusChangeDate(patch.status_changed_at);
       if (!Array.isArray(app.status_history)) app.status_history = [];
-      app.status_history.push(statusChange(app.status, status));
+      app.status_history.push(statusChange(app.status, status, at));
+      app.status_history = normalizeStatusHistory(app.status_history);
       app.status = status;
       changed = true;
     }
@@ -1198,6 +1203,29 @@ function updateApplication(db, id, patch = {}) {
     if (replaceApplicationTags(db.state, appId, parseTagNames(patch.tags))) changed = true;
   }
   if (!changed) return { changes: 0 };
+  app.updated_at = new Date().toISOString();
+  persist(db);
+  return { changes: 1 };
+}
+
+// Korrigiert das Datum eines Eintrags der Statushistorie (F2). index zählt
+// in der chronologischen Historie, wie getApplicationFull sie liefert. Der
+// Status selbst bleibt unverändert; die Historie wird neu sortiert.
+function updateStatusHistoryEntry(db, id, index, at) {
+  ensureJsonDb(db);
+  const appId = Number(id);
+  if (!Number.isFinite(appId) || appId <= 0) throw new Error("Invalid id");
+  const app = db.state.applications.find(row => row.id === appId);
+  if (!app) throw new Error("Application not found");
+  const history = Array.isArray(app.status_history) ? app.status_history : [];
+  const i = Number(index);
+  if (!Number.isInteger(i) || i < 0 || i >= history.length) throw new Error("Status history entry not found");
+  if (at === null || at === undefined || at === "") throw new Error("'status_changed_at' is required");
+  const when = parseStatusChangeDate(at);
+  const entry = history[i];
+  if (entry.at === when.toISOString()) return { changes: 0 };
+  entry.at = when.toISOString();
+  app.status_history = normalizeStatusHistory(history);
   app.updated_at = new Date().toISOString();
   persist(db);
   return { changes: 1 };
@@ -2048,6 +2076,7 @@ module.exports = {
   deleteApplication: atomic(deleteApplication),
   getApplicationDeleteImpact,
   updateApplication: atomic(updateApplication),
+  updateStatusHistoryEntry: atomic(updateStatusHistoryEntry),
   listContacts,
   createContact: atomic(createContact),
   updateContact: atomic(updateContact),

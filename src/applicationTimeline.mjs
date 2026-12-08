@@ -98,7 +98,7 @@ export function buildTimeline(full, { statusLabel = k => k, now = Date.now() } =
     const title = h.from
       ? `Status: ${statusLabel(h.from)} → ${statusLabel(h.to)}`
       : `Status: ${statusLabel(h.to)}`
-    push({ key: `status-${i}`, kind: 'status', at: h.at, title, detail: '' })
+    push({ key: `status-${i}`, kind: 'status', at: h.at, title, detail: '', historyIndex: i })
   })
 
   const activities = Array.isArray(full.activities) ? full.activities : []
