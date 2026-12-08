@@ -28,6 +28,12 @@ const {
   getActivityTypeOptions,
 } = require("./activityTypes");
 const { isValidHttpUrl } = require("./httpUrl.mjs");
+const {
+  normalizeSubmissionRow,
+  buildSubmission,
+  summarizeSubmission,
+  submissionsByApplication,
+} = require("./proofHistory");
 
 // Version des Dateiformats. Jede Änderung an der Struktur erhöht sie und bekommt
 // einen Migrationsschritt in migrateState().
@@ -51,7 +57,9 @@ const { isValidHttpUrl } = require("./httpUrl.mjs");
 //      ("interview" statt Freitext), eigene Bezeichnung für "Sonstiges" in
 //      type_detail sowie neue Felder location (Ort/Link), participants
 //      (Teilnehmer) und outcome (Ergebnis) je Aktivität
-const SCHEMA_VERSION = 9;
+//  10: Nachweis-Historie (proofSubmissions): bei jedem Export Zeitraum, Datum,
+//      Format und die enthaltenen Bewerbungen (Review 2, F3)
+const SCHEMA_VERSION = 10;
 
 // Freitextfelder einer Aktivität neben den Notizen (Review Punkt 15).
 const ACTIVITY_TEXT_FIELDS = Object.freeze(["location", "participants", "outcome"]);
@@ -143,6 +151,7 @@ const DEFAULT_STATE = Object.freeze({
     nextTagId: 1,
     nextCompanyId: 1,
     nextDocumentId: 1,
+    nextProofSubmissionId: 1,
   },
   settings: {},
   companies: [],
@@ -153,6 +162,7 @@ const DEFAULT_STATE = Object.freeze({
   tags: [],
   applicationTags: [],
   documents: [],
+  proofSubmissions: [],
 });
 
 function deepCloneState() {
@@ -167,6 +177,7 @@ function deepCloneState() {
     tags: [],
     applicationTags: [],
     documents: [],
+    proofSubmissions: [],
   };
 }
 
@@ -212,6 +223,7 @@ function buildState(parsed) {
       nextTagId: Number(parsed.meta.nextTagId) > 0 ? Number(parsed.meta.nextTagId) : 1,
       nextCompanyId: Number(parsed.meta.nextCompanyId) > 0 ? Number(parsed.meta.nextCompanyId) : 1,
       nextDocumentId: Number(parsed.meta.nextDocumentId) > 0 ? Number(parsed.meta.nextDocumentId) : 1,
+      nextProofSubmissionId: Number(parsed.meta.nextProofSubmissionId) > 0 ? Number(parsed.meta.nextProofSubmissionId) : 1,
     };
   }
   state.settings = normalizeSettings(parsed.settings);
@@ -225,6 +237,9 @@ function buildState(parsed) {
     state.contactApplications = parsed.contactApplications.map(normalizeContactApplicationRow).filter(Boolean);
   }
   if (Array.isArray(parsed.documents)) state.documents = parsed.documents.map(normalizeDocumentRow).filter(Boolean);
+  if (Array.isArray(parsed.proofSubmissions)) {
+    state.proofSubmissions = parsed.proofSubmissions.map(normalizeSubmissionRow).filter(Boolean);
+  }
   ensureSequencesCoverExistingRows(state);
   migrateState(state, fileVersion, parsed);
   ensureCompanyIntegrity(state);
@@ -265,6 +280,8 @@ function migrateState(state, fromVersion, parsed = {}) {
   if (fromVersion < 7) migrateToCompanies(state, parsed);
   // 8: documents ist für Altdaten leer, job_ad_text ebenfalls
   // (normalizeApplicationFields), weitere Schritte sind nicht nötig.
+  // 10: proofSubmissions ist für Altdaten leer; vor dieser Version erstellte
+  // Nachweise sind nicht bekannt.
   // 9: normalizeActivityRow() übersetzt Freitext-Typen in Schlüssel. Bekannte
   // Texte ("Phone Screen", "Vorstellungsgespräch" ...) werden zum passenden
   // Typ, alle anderen zu "Sonstiges" mit dem bisherigen Text als type_detail,
@@ -662,7 +679,11 @@ function normalizeDate(value, allowNull = false) {
 }
 
 function ensureSequencesCoverExistingRows(state) {
-  const { applications, contacts, activities, tags, companies, documents } = state;
+  const { applications, contacts, activities, tags, companies, documents, proofSubmissions } = state;
+  if (proofSubmissions.length) {
+    const maxId = Math.max(...proofSubmissions.map(row => row.id || 0), 0);
+    if (maxId >= state.meta.nextProofSubmissionId) state.meta.nextProofSubmissionId = maxId + 1;
+  }
   if (documents.length) {
     const maxId = Math.max(...documents.map(row => row.id || 0), 0);
     if (maxId >= state.meta.nextDocumentId) state.meta.nextDocumentId = maxId + 1;
@@ -1058,6 +1079,7 @@ function createApplication(db, input = {}) {
 
 function listApplications(db) {
   ensureJsonDb(db);
+  const proofs = submissionsByApplication(db.state.proofSubmissions);
   return db.state.applications
     .slice()
     .sort((a, b) => {
@@ -1068,7 +1090,30 @@ function listApplications(db) {
       ...copyApplication(row),
       tags: tagNamesFor(db.state, row.id),
       company_address: companyAddressFor(db.state, row.company_id),
+      // Nachweise, in denen die Bewerbung enthalten ist (neueste zuerst).
+      proof_submissions: proofs.get(row.id) || [],
     }));
+}
+
+// Hält einen Export fest (Review 2, F3). applications: die Bewerbungen, die
+// im Nachweis standen (id, applied_at, company, role).
+function recordProofSubmission(db, input = {}) {
+  ensureJsonDb(db);
+  const row = buildSubmission(input);
+  row.id = db.state.meta.nextProofSubmissionId;
+  db.state.meta.nextProofSubmissionId += 1;
+  db.state.proofSubmissions.push(row);
+  persist(db);
+  return summarizeSubmission(row);
+}
+
+// Alle bisherigen Nachweise, neueste zuerst.
+function listProofSubmissions(db) {
+  ensureJsonDb(db);
+  return db.state.proofSubmissions
+    .slice()
+    .sort((a, b) => (a.exported_at === b.exported_at ? b.id - a.id : a.exported_at < b.exported_at ? 1 : -1))
+    .map(row => ({ ...summarizeSubmission(row), application_ids: row.application_ids.slice(), entries: row.entries.map(e => ({ ...e })) }));
 }
 
 // Anschrift der Firma für Anzeige und Nachweis, wenn die Bewerbung selbst
@@ -1122,6 +1167,7 @@ function getApplicationDeleteImpact(db, id) {
     contacts: db.state.contactApplications.filter(row => row.application_id === appId).length,
     activities: db.state.activities.filter(row => row.application_id === appId).length,
     documents: db.state.documents.filter(row => row.application_id === appId).length,
+    proofs: db.state.proofSubmissions.filter(row => row.application_ids.includes(appId)).length,
   };
 }
 
@@ -1871,7 +1917,10 @@ function getApplicationFull(db, id) {
       archived: row.archived,
     }));
   return {
-    application: copyApplication(application),
+    application: {
+      ...copyApplication(application),
+      proof_submissions: submissionsByApplication(db.state.proofSubmissions).get(appId) || [],
+    },
     company: companyRow ? { ...companyRow } : null,
     contacts,
     company_contacts: companyContacts,
@@ -2073,6 +2122,8 @@ module.exports = {
   getStats,
   createApplication: atomic(createApplication),
   listApplications,
+  recordProofSubmission: atomic(recordProofSubmission),
+  listProofSubmissions,
   deleteApplication: atomic(deleteApplication),
   getApplicationDeleteImpact,
   updateApplication: atomic(updateApplication),

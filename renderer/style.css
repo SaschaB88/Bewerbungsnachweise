@@ -419,3 +419,8 @@ time { white-space: nowrap; }
 .status-date-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .timeline-edit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .timeline-edit input[type="date"] { width: auto; }
+
+/* Nachweis-Historie (Review 2, F3) */
+.badge-proof { color: var(--success); border-color: var(--success); }
+.notice-warning { color: var(--warning); }
+.proof-status-list { margin: 6px 0 0; padding-left: 18px; }

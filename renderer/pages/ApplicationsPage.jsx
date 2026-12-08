@@ -4,6 +4,7 @@ import {
   hasActiveFilters, distinctSources,
 } from '../../src/applicationFilter.mjs'
 import { userMessage } from '../../src/userMessage.mjs'
+import { formatDay } from '../../src/dateFormat.mjs'
 import { useDataActions, useResource } from '../DataStore.jsx'
 import { useNewApplication, useOpenDetail, useToast } from '../appContext.js'
 import { useStatusOptions } from '../hooks/options.js'
@@ -195,6 +196,7 @@ export default function ApplicationsPage({ onBack, searchRequest = 0 }) {
                         {/* Per Tastatur erreichbar; der Klick auf die Zeile bleibt für die Maus. */}
                         <button type="button" className="link link-button row-link" onClick={() => openDetail(a.id)} aria-label={`Details zu ${applicationLabel(a)} öffnen`}>{a.company}</button>
                         {a.archived && <> <span className="badge">Archiviert</span></>}
+                        {a.proof_submissions?.length > 0 && <> <span className="badge badge-proof" title={`In ${a.proof_submissions.length === 1 ? 'einem Nachweis' : `${a.proof_submissions.length} Nachweisen`} enthalten`}>Im Nachweis vom {formatDay(a.proof_submissions[0].day)}</span></>}
                         {Array.isArray(a.tags) && a.tags.length > 0 && (
                           <div className="tag-list">
                             {a.tags.map(t => (

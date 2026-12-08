@@ -90,7 +90,7 @@ function AppShell() {
         </aside>
         <main className="content" tabIndex={-1}>
           {page === 'dashboard' && (
-            <DashboardPage />
+            <DashboardPage onOpenProof={() => setPage('proof')} />
           )}
           {page === 'applications' && (
             <ApplicationsPage onBack={() => setPage('dashboard')} searchRequest={searchRequest} />

@@ -81,6 +81,7 @@ function proofAddress(app) {
 function buildProofRows(applications) {
   return applications.map((app, index) => ({
     number: index + 1,
+    applicationId: app.id,
     date: formatDayDe(app.applied_at),
     company: app.company || "",
     ...proofAddress(app),
@@ -106,7 +107,8 @@ function normalizeProfile(settings) {
 // Alles, was PDF, CSV und Vorschau brauchen, in einem Objekt.
 function buildProofReport(applications, period, settings, now = new Date()) {
   const p = parsePeriod(period);
-  const rows = buildProofRows(selectProofApplications(applications, p));
+  const selected = selectProofApplications(applications, p);
+  const rows = buildProofRows(selected);
   return {
     title: PROOF_TITLE,
     period: p,
@@ -114,6 +116,13 @@ function buildProofReport(applications, period, settings, now = new Date()) {
     createdAt: formatDayDe(localDayString(now)),
     profile: normalizeProfile(settings),
     rows,
+    // Was die Nachweis-Historie festhält (id, Datum, Firma, Stelle je Bewerbung).
+    applications: selected.map(app => ({
+      id: app.id,
+      applied_at: app.applied_at,
+      company: app.company || "",
+      role: app.role || "",
+    })),
   };
 }
 

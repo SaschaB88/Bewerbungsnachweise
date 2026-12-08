@@ -20,10 +20,12 @@ const LOADERS = {
   stats: () => window.api?.getDashboardStats?.(),
   goal: () => window.api?.getMonthlyGoal?.(),
   reminders: () => window.api?.getReminders?.(),
+  proofs: () => window.api?.listProofSubmissions?.(),
+  proofStatus: () => window.api?.getProofStatus?.(),
 }
 
 // Listen kommen immer als Array an, auch wenn die API fehlt.
-const LIST_RESOURCES = new Set(['applications', 'tags', 'companies', 'contacts', 'activities'])
+const LIST_RESOURCES = new Set(['applications', 'tags', 'companies', 'contacts', 'activities', 'proofs', 'proofStatus'])
 
 const StateContext = React.createContext(null)
 const ActionsContext = React.createContext(null)

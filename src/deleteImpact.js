@@ -13,8 +13,14 @@ function describeApplicationDeleteImpact(impact) {
   const contacts = Math.max(0, Number(impact?.contacts) || 0);
   const activities = Math.max(0, Number(impact?.activities) || 0);
   const documents = Math.max(0, Number(impact?.documents) || 0);
-  if (contacts === 0 && activities === 0 && documents === 0) return null;
+  const proofs = Math.max(0, Number(impact?.proofs) || 0);
+  if (contacts === 0 && activities === 0 && documents === 0 && proofs === 0) return null;
   const parts = [];
+  if (proofs > 0) {
+    parts.push(proofs === 1
+      ? "Achtung: Diese Bewerbung ist bereits in einem erstellten Nachweis enthalten. Der Nachweis beim Amt führt sie weiter auf, in der App fehlt sie danach."
+      : `Achtung: Diese Bewerbung ist bereits in ${proofs} erstellten Nachweisen enthalten. Die Nachweise beim Amt führen sie weiter auf, in der App fehlt sie danach.`);
+  }
   const removed = [];
   if (activities > 0) removed.push(countLabel(activities, "Aktivität", "Aktivitäten"));
   if (documents > 0) removed.push(`${countLabel(documents, "Dokument", "Dokumente")} samt Datei${documents === 1 ? "" : "en"}`);

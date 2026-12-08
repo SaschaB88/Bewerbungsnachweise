@@ -4,6 +4,7 @@ import { useNewApplication } from '../appContext.js'
 import EmptyState from '../components/EmptyState.jsx'
 import MonthlyGoalPanel from '../components/MonthlyGoalPanel.jsx'
 import NextUpPanel from '../components/NextUpPanel.jsx'
+import ProofStatusPanel from '../components/ProofStatusPanel.jsx'
 
 function Card({ label, value, hint }) {
   return (
@@ -91,7 +92,7 @@ function OverviewPanel({ stats, onNew }) {
   )
 }
 
-export default function DashboardPage() {
+export default function DashboardPage({ onOpenProof }) {
   const stats = useDashboardStats()
   const openNewApplication = useNewApplication()
   return (
@@ -106,6 +107,7 @@ export default function DashboardPage() {
       <KpiCards stats={stats} />
       <MonthlyGoalPanel />
       <NextUpPanel />
+      <ProofStatusPanel onOpenProof={onOpenProof} />
       <OverviewPanel stats={stats} onNew={openNewApplication} />
     </>
   )
